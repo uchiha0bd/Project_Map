@@ -16,6 +16,7 @@ class _LoginViewState extends State<LoginView> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final bool _rememberMe = true;
+  bool _obscurePassword = true; // Hidden by default
 
   @override
   void dispose() {
@@ -68,7 +69,6 @@ class _LoginViewState extends State<LoginView> {
     }
   }
 
-  // Shows the confirmation dialog after sending the reset email
   void _showResetSuccessDialog(BuildContext context, String email) {
     showDialog(
       context: context,
@@ -146,7 +146,6 @@ class _LoginViewState extends State<LoginView> {
     );
   }
 
-  // Shows the email prompt popup
   void _showForgotPasswordDialog() {
     final resetController = TextEditingController(text: _emailController.text);
     bool isSending = false;
@@ -212,10 +211,9 @@ class _LoginViewState extends State<LoginView> {
                         await AuthService().resetPassword(targetEmail);
 
                         if (!ctx.mounted) return;
-                        Navigator.pop(ctx); // Close the input dialog
+                        Navigator.pop(ctx);
 
                         if (!mounted) return;
-                        // Open the clean instructions dialog
                         _showResetSuccessDialog(context, targetEmail);
                       } catch (e) {
                         setDialogState(() {
@@ -234,7 +232,6 @@ class _LoginViewState extends State<LoginView> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0F172A),
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               child: isSending
                   ? const SizedBox(
@@ -295,12 +292,26 @@ class _LoginViewState extends State<LoginView> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                // Password with Eye Icon Toggle
                 TextField(
                   controller: _passwordController,
-                  obscureText: true,
+                  obscureText: _obscurePassword,
                   decoration: InputDecoration(
                     labelText: 'Password',
                     hintText: 'Minimum 6 characters',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: Colors.grey,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          _obscurePassword = !_obscurePassword;
+                        });
+                      },
+                    ),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   ),

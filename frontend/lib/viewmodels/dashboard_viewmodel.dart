@@ -9,8 +9,11 @@ enum StartTripResult { started, queued, invalidMatric, duplicate }
 /// Holds the live state of every exam hall and trip.
 /// Synced live with Cloud Firestore and cached locally on the phone.
 class DashboardViewModel extends ChangeNotifier {
-  /// Trips exceeding 30 minutes are flagged as overdue.
-  static const Duration tripLimit = Duration(minutes: 30);
+  /// Trips exceeding 6 minutes turn RED and are flagged as overdue.
+  static const Duration tripLimit = Duration(minutes: 6);
+
+  /// Hard stop ceiling: stops the timer at 30:00 if an invigilator forgets to return a trip.
+  static const Duration maxTripCeiling = Duration(minutes: 30);
 
   static final RegExp _matricPattern = RegExp(r'^[A-Z]\d{2}[A-Z]{2}\d{4}$');
 
@@ -24,7 +27,6 @@ class DashboardViewModel extends ChangeNotifier {
   Timer? _ticker;
   DateTime _now = DateTime.now();
 
-  // Added seedDemoData parameter to satisfy tests while keeping real Firestore data
   DashboardViewModel({bool seedDemoData = false}) {
     _initFirestoreListeners();
 
@@ -49,7 +51,6 @@ class DashboardViewModel extends ChangeNotifier {
 
   void _initFirestoreListeners() {
     try {
-      // 1. Listen for real-time Hall changes from Cloud Firestore
       _hallsSubscription = _firestore.collection('halls').snapshots().listen(
         (snapshot) {
           _halls = snapshot.docs.map((doc) {
@@ -69,7 +70,6 @@ class DashboardViewModel extends ChangeNotifier {
         },
       );
 
-      // 2. Listen for real-time Trip changes from Cloud Firestore
       _tripsSubscription = _firestore.collection('trips').snapshots().listen(
         (snapshot) {
           _trips = snapshot.docs.map((doc) {
@@ -115,9 +115,8 @@ class DashboardViewModel extends ChangeNotifier {
     return null;
   }
 
-  // ---------- Hall Management (Instant & Non-Blocking) ----------
+  // ---------- Hall Management ----------
 
-  /// Add a brand new hall (updates UI instantly and persists to Firestore in background)
   Future<void> addHall({
     required String name,
     required int maxCapacity,
@@ -131,11 +130,9 @@ class DashboardViewModel extends ChangeNotifier {
       invigilatorName: invigilatorName.trim(),
     );
 
-    // 1. Instant local update so UI reflects immediately without waiting
     _halls.add(newHall);
     notifyListeners();
 
-    // 2. Persist to Firestore in background
     docRef.set({
       'id': docRef.id,
       'name': name.trim(),
@@ -147,13 +144,10 @@ class DashboardViewModel extends ChangeNotifier {
     });
   }
 
-  /// Remove a hall (updates UI instantly and deletes from Firestore in background)
   Future<void> deleteHall(String hallId) async {
-    // 1. Instant local removal
     _halls.removeWhere((h) => h.id == hallId);
     notifyListeners();
 
-    // 2. Delete from Firestore in background
     _firestore.collection('halls').doc(hallId).delete().catchError((err) {
       debugPrint('Failed to delete hall from Firestore: $err');
     });
@@ -189,14 +183,16 @@ class DashboardViewModel extends ChangeNotifier {
     return hall != null && activeCount(hallId) >= hall.maxCapacity;
   }
 
+  /// Timer display: counts up normally, but freezes at 30:00 as a hard ceiling.
   Duration elapsed(TripModel trip) {
     final actual = trip.elapsed(_now);
-    if (trip.status == TripStatus.active && actual >= tripLimit) {
-      return tripLimit; // Caps displayed timer at 30:00
+    if (trip.status == TripStatus.active && actual >= maxTripCeiling) {
+      return maxTripCeiling; // Hard stop ceiling at 30:00
     }
     return actual;
   }
 
+  /// Turns RED at 6 minutes (the intended overdue limit).
   bool isOverdue(TripModel trip) {
     return trip.status == TripStatus.active && trip.elapsed(_now) >= tripLimit;
   }

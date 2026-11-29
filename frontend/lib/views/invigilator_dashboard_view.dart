@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/student_model.dart';
 import '../models/trip_model.dart';
+import '../services/student_service.dart';
 import '../viewmodels/auth_viewmodel.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
+import 'camera_scanner_view.dart';
 import 'profile_view.dart';
 import 'widgets/history_sheet.dart';
 
@@ -15,7 +18,11 @@ class InvigilatorDashboardView extends StatefulWidget {
 
 class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
   final _matricController = TextEditingController();
+  final StudentService _studentService = StudentService();
+
   String? _selectedHallId;
+  StudentModel? _identifiedStudent;
+  bool _isSearchingStudent = false;
 
   @override
   void dispose() {
@@ -23,19 +30,65 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     super.dispose();
   }
 
+  // Looks up the student from Cloud Firestore
+  Future<void> _lookupStudent(String rawMatric) async {
+    final matric = rawMatric.trim().toUpperCase();
+    if (matric.isEmpty) return;
+
+    setState(() {
+      _isSearchingStudent = true;
+      _identifiedStudent = null;
+    });
+
+    final student = await _studentService.getStudentByMatric(matric);
+
+    if (!mounted) return;
+
+    setState(() {
+      _isSearchingStudent = false;
+      _identifiedStudent = student;
+    });
+
+    if (student == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Matric "$matric" not found in registry. You can still proceed or check ID.'),
+          backgroundColor: Colors.orange[800],
+        ),
+      );
+    }
+  }
+
+  // Opens Camera QR Scanner and auto-identifies student
+  Future<void> _openCameraScanner() async {
+    final scannedCode = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const CameraScannerView()),
+    );
+
+    if (scannedCode != null && scannedCode.trim().isNotEmpty) {
+      _matricController.text = scannedCode.trim().toUpperCase();
+      await _lookupStudent(scannedCode.trim());
+    }
+  }
+
   void _handleStart(String hallId) {
     final dash = context.read<DashboardViewModel>();
-    final result = dash.startTrip(hallId, _matricController.text);
+    final matric = _matricController.text.trim();
+
+    final result = dash.startTrip(hallId, matric);
 
     String message;
     switch (result) {
       case StartTripResult.started:
-        message = 'Timer started';
+        message = 'Timer started for ${_identifiedStudent?.fullName ?? matric}';
         _matricController.clear();
+        setState(() => _identifiedStudent = null);
         break;
       case StartTripResult.queued:
         message = 'Hall is full - student added to the queue';
         _matricController.clear();
+        setState(() => _identifiedStudent = null);
         break;
       case StartTripResult.invalidMatric:
         message = 'Invalid matric number (format: B23CS1099)';
@@ -65,7 +118,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     final dash = context.watch<DashboardViewModel>();
     final user = authVM.currentUser;
 
-    // --- Safe Empty Check: If no halls exist yet in the database ---
     if (dash.halls.isEmpty) {
       return Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
@@ -118,7 +170,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
       );
     }
 
-    // Determine current selected hall safely
     if (_selectedHallId == null || dash.hallById(_selectedHallId!) == null) {
       if (user?.hallId != null && dash.hallById(user!.hallId) != null) {
         _selectedHallId = user.hallId;
@@ -176,7 +227,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // --- 1. Hall Selector Dropdown ---
+              // Hall Selector Dropdown
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 decoration: BoxDecoration(
@@ -221,7 +272,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 12),
 
-              // --- 2. Capacity Pill ---
+              // Capacity Pill
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
@@ -251,7 +302,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 16),
 
-              // --- 3. Start a Trip Card ---
+              // --- TRIP REQUEST CARD (MATCHING SLIDE 6 WIREFRAME) ---
               Card(
                 elevation: 0,
                 color: Colors.white,
@@ -268,23 +319,176 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                         'Start a washroom trip (${hall.name})',
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _matricController,
-                        textCapitalization: TextCapitalization.characters,
-                        onSubmitted: (_) => _handleStart(hall.id),
-                        decoration: InputDecoration(
-                          hintText: 'Enter matric number (e.g. B23CS1099)',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          suffixIcon: IconButton(
-                            tooltip: 'Student history',
-                            icon: const Icon(Icons.history),
-                            onPressed: () => showHistorySheet(context, _matricController.text),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Scan student QR or enter a matric number.',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 1. Scan Student QR Button
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: _openCameraScanner,
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFF0F172A), width: 1.5),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          icon: const Icon(Icons.qr_code_scanner, color: Color(0xFF0F172A)),
+                          label: const Text(
+                            'Scan Student QR',
+                            style: TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
+
+                      // 2. Matric Number Input Field
+                      TextField(
+                        controller: _matricController,
+                        textCapitalization: TextCapitalization.characters,
+                        onSubmitted: (val) => _lookupStudent(val),
+                        decoration: InputDecoration(
+                          labelText: 'Matric Number',
+                          hintText: 'e.g. B23CS1001',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Verify from Cloud Registry',
+                                icon: const Icon(Icons.search, color: Color(0xFF0F172A)),
+                                onPressed: () => _lookupStudent(_matricController.text),
+                              ),
+                              IconButton(
+                                tooltip: 'Student History',
+                                icon: const Icon(Icons.history, color: Colors.grey),
+                                onPressed: () => showHistorySheet(context, _matricController.text),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // 3. Live Search Indicator
+                      if (_isSearchingStudent)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12.0),
+                          child: Center(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  'Verifying student from Cloud Registry...',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                      // 4. Student Identification Preview Card (From Cloud)
+                      if (_identifiedStudent != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.check_circle, size: 16, color: Color(0xFF16A34A)),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Verified Student',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF16A34A),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.close, size: 16, color: Colors.grey),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    onPressed: () {
+                                      setState(() {
+                                        _identifiedStudent = null;
+                                        _matricController.clear();
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _identifiedStudent!.fullName,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1E293B),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Matric: ${_identifiedStudent!.matricNumber}',
+                                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: _identifiedStudent!.isMale
+                                          ? const Color(0xFFDBEAFE)
+                                          : const Color(0xFFFCE7F3),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      _identifiedStudent!.gender,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: _identifiedStudent!.isMale
+                                          ? const Color(0xFF1E40AF)
+                                          : const Color(0xFF9D174D),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 14),
+
+                      // 5. Submit Action Button
                       SizedBox(
                         width: double.infinity,
                         height: 44,
@@ -292,10 +496,10 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                           onPressed: () => _handleStart(hall.id),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF0F172A),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           ),
                           child: Text(
-                            isFull ? 'Put in Queue (#${queue.length + 1})' : 'Start Timer (30 min limit)',
+                            isFull ? 'Put in Queue (#${queue.length + 1})' : 'Start Timer',
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                           ),
                         ),
@@ -306,7 +510,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 20),
 
-              // --- 4. Active Trips ---
+              // Active Trips Section
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -331,7 +535,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                       onReturn: () => context.read<DashboardViewModel>().returnTrip(trip.id),
                     )),
 
-              // --- 5. Queue ---
+              // Queue Section
               if (queue.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -438,7 +642,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
-                    isOverdue ? 'OVERDUE (30m+)' : 'Within limit',
+                    isOverdue ? 'OVERDUE' : 'Within limit',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../viewmodels/auth_viewmodel.dart';
@@ -32,7 +31,6 @@ class _RegistrationViewState extends State<RegistrationView> {
   }
 
   Future<void> _handleRegistration() async {
-    // Validate all input fields.
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -64,6 +62,7 @@ class _RegistrationViewState extends State<RegistrationView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(authVM.errorMessage!),
+          backgroundColor: Colors.red[800],
         ),
       );
     }
@@ -115,6 +114,7 @@ class _RegistrationViewState extends State<RegistrationView> {
                     controller: _fullNameController,
                     decoration: const InputDecoration(
                       labelText: 'Full Name',
+                      prefixIcon: Icon(Icons.person_outline),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) =>
@@ -130,6 +130,7 @@ class _RegistrationViewState extends State<RegistrationView> {
                     controller: _staffIdController,
                     decoration: const InputDecoration(
                       labelText: 'Staff ID',
+                      prefixIcon: Icon(Icons.badge_outlined),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) =>
@@ -146,36 +147,39 @@ class _RegistrationViewState extends State<RegistrationView> {
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
                       labelText: 'Email',
+                      prefixIcon: Icon(Icons.email_outlined),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
-  if (value == null || value.trim().isEmpty) {
-    return 'Please enter your email';
-  }
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Please enter your email';
+                      }
 
-  if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-    .hasMatch(value.trim())) {
-  return 'Please enter a valid email address';
-}
+                      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                          .hasMatch(value.trim())) {
+                        return 'Please enter a valid email address';
+                      }
 
-  return null;
-},
+                      return null;
+                    },
                   ),
 
                   const SizedBox(height: 16),
 
-                  // Password
+                  // Password with Eye Icon Toggle
                   TextFormField(
                     controller: _passwordController,
                     obscureText: _obscurePassword,
                     decoration: InputDecoration(
                       labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outline),
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
                         icon: Icon(
                           _obscurePassword
-                              ? Icons.visibility
-                              : Icons.visibility_off,
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: Colors.grey,
                         ),
                         onPressed: () {
                           setState(() {
@@ -204,6 +208,7 @@ class _RegistrationViewState extends State<RegistrationView> {
                     initialValue: _selectedRole,
                     decoration: const InputDecoration(
                       labelText: 'Select Role',
+                      prefixIcon: Icon(Icons.shield_outlined),
                       border: OutlineInputBorder(),
                     ),
                     items: const [
