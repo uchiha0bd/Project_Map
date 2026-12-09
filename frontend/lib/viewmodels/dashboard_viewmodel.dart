@@ -210,6 +210,21 @@ class DashboardViewModel extends ChangeNotifier {
     return list;
   }
 
+  /// Finished trips, newest first. Pass [hallId] to limit to one hall.
+  List<TripModel> returnedTrips({String? hallId}) {
+    final list = _trips
+        .where((t) =>
+            t.status == TripStatus.returned &&
+            t.startedAt != null &&
+            (hallId == null || t.hallId == hallId))
+        .toList();
+    list.sort((a, b) => (b.startedAt ?? b.queuedAt).compareTo(a.startedAt ?? a.queuedAt));
+    return list;
+  }
+
+  /// True if a finished trip took longer than the allowed limit.
+  bool wasOverdue(TripModel trip) => trip.elapsed(_now) >= tripLimit;
+
   // ---------- Commands ----------
 
   StartTripResult startTrip(String hallId, String rawMatric) {

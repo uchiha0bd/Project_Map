@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'firebase_options.dart';
 import 'services/student_service.dart';
 import 'viewmodels/auth_viewmodel.dart';
+import 'viewmodels/chat_viewmodel.dart';
 import 'viewmodels/dashboard_viewmodel.dart';
 import 'views/role_router.dart';
 
@@ -33,6 +34,9 @@ class MyApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => DashboardViewModel(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => ChatViewModel(),
         ),
       ],
       child: MaterialApp(

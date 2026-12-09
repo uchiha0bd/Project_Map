@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../viewmodels/auth_viewmodel.dart';
-import 'invigilator_dashboard_view.dart';
-import 'chief_dashboard_view.dart';
 import 'login_view.dart';
 import 'email_verification_view.dart';
+import 'main_shell.dart';
+import 'widgets/chat_session_scope.dart';
 
 class RoleRouter extends StatelessWidget {
   const RoleRouter({super.key});
@@ -37,10 +37,10 @@ class RoleRouter extends StatelessWidget {
     }
 
     // User is saved on phone! Open their dashboard immediately
-    if (user.role == 'chief') {
-      return const ChiefDashboardView();
-    } else {
-      return const InvigilatorDashboardView();
-    }
+    // ChatSessionScope keeps the messaging listeners alive while signed in.
+    return ChatSessionScope(
+      user: user,
+      child: MainShell(user: user),
+    );
   }
 }

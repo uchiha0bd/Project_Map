@@ -31,4 +31,15 @@ void main() {
     expect(vm.queue('hall_a'), isEmpty);
     expect(vm.historyFor('B23CS0001').length, 1);
   });
+
+  test('lists finished trips per hall for the History and Summary tabs', () {
+    vm.startTrip('hall_a', 'B23CS0001');
+    vm.startTrip('hall_a', 'B23CS0002');
+    vm.returnTrip(vm.activeTrips('hall_a').first.id);
+
+    expect(vm.returnedTrips().length, 1);
+    expect(vm.returnedTrips(hallId: 'hall_a').length, 1);
+    expect(vm.returnedTrips(hallId: 'hall_dsi'), isEmpty);
+    expect(vm.wasOverdue(vm.returnedTrips().first), false);
+  });
 }
