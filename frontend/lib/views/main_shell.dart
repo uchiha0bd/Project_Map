@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/user_model.dart';
 import '../viewmodels/chat_viewmodel.dart';
 import 'chat_list_view.dart';
@@ -9,8 +10,9 @@ import 'history_view.dart';
 import 'invigilator_dashboard_view.dart';
 import 'summary_view.dart';
 
-/// Bottom-tab shell: Track | History | Summary | Chat.
-/// Track is the existing dashboard for the user's role.
+/// Bottom-tab shell:
+/// Chief: Track | History | Summary | Chat
+/// Invigilator: Track | History | Chat
 class MainShell extends StatefulWidget {
   final UserModel user;
 
@@ -21,6 +23,7 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
+  // Internal IndexedStack position for Chat.
   static const int _chatTab = 3;
 
   int _index = 0;
@@ -34,10 +37,15 @@ class _MainShellState extends State<MainShell> {
     if (!_isChief) {
       return ChatThreadView(chatId: widget.user.uid);
     }
+
     final openId = _openChatId;
+
     if (openId == null) {
-      return ChatListView(onOpenThread: (id) => setState(() => _openChatId = id));
+      return ChatListView(
+        onOpenThread: (id) => setState(() => _openChatId = id),
+      );
     }
+
     return ChatThreadView(
       key: ValueKey(openId),
       chatId: openId,
@@ -45,22 +53,48 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  // Convert the internal IndexedStack position into the visible tab index.
+  int get _selectedNavigationIndex {
+    if (!_isChief && _index == _chatTab) {
+      return 2;
+    }
+
+    return _index;
+  }
+
+  // Convert a visible navigation index into its internal page position.
+  void _onDestinationSelected(int visibleIndex) {
+    setState(() {
+      if (!_isChief && visibleIndex == 2) {
+        _index = _chatTab;
+      } else {
+        _index = visibleIndex;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final unread = context.select<ChatViewModel, int>((c) => c.unreadCount);
+    final unread = context.select<ChatViewModel, int>(
+      (chat) => chat.unreadCount,
+    );
+
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
-    Widget chatIcon(IconData icon) => Badge(
-          isLabelVisible: unread > 0,
-          label: Text(unread > 99 ? '99+' : '$unread'),
-          child: Icon(icon),
-        );
+    Widget chatIcon(IconData icon) {
+      return Badge(
+        isLabelVisible: unread > 0,
+        label: Text(unread > 99 ? '99+' : '$unread'),
+        child: Icon(icon),
+      );
+    }
 
     return PopScope(
-      // Back closes an open chat, then returns to Track, before leaving the app.
+      // Back closes an open chat, then returns to Track.
       canPop: _index == 0 && _openChatId == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+
         setState(() {
           if (_index == _chatTab && _openChatId != null) {
             _openChatId = null;
@@ -73,19 +107,26 @@ class _MainShellState extends State<MainShell> {
         body: IndexedStack(
           index: _index,
           children: [
-            _isChief ? const ChiefDashboardView() : const InvigilatorDashboardView(),
+            _isChief
+                ? const ChiefDashboardView()
+                : const InvigilatorDashboardView(),
+
             HistoryView(user: widget.user),
-            SummaryView(user: widget.user),
-            // Only built while visible, so opening a conversation is what marks it read.
+
+            // Summary is only available to Chief Supervisors.
+            _isChief ? SummaryView(user: widget.user) : const SizedBox.shrink(),
+
+            // Only built while visible, so opening a conversation marks it read.
             _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
           ],
         ),
-        // Hide the bar while typing so it doesn't eat screen space above the keyboard.
+
+        // Hide the navigation bar while the keyboard is open.
         bottomNavigationBar: keyboardOpen
             ? null
             : NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: (i) => setState(() => _index = i),
+                selectedIndex: _selectedNavigationIndex,
+                onDestinationSelected: _onDestinationSelected,
                 backgroundColor: Colors.white,
                 surfaceTintColor: Colors.transparent,
                 indicatorColor: const Color(0xFFE5E7EB),
@@ -100,11 +141,14 @@ class _MainShellState extends State<MainShell> {
                     icon: Icon(Icons.history),
                     label: 'History',
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.bar_chart_outlined),
-                    selectedIcon: Icon(Icons.bar_chart),
-                    label: 'Summary',
-                  ),
+
+                  if (_isChief)
+                    const NavigationDestination(
+                      icon: Icon(Icons.bar_chart_outlined),
+                      selectedIcon: Icon(Icons.bar_chart),
+                      label: 'Summary',
+                    ),
+
                   NavigationDestination(
                     icon: chatIcon(Icons.chat_bubble_outline),
                     selectedIcon: chatIcon(Icons.chat_bubble),

@@ -4,6 +4,7 @@ enum TripStatus { queued, active, returned }
 class TripModel {
   final String id;
   final String hallId;
+  final String? sessionId;
   final String matric;
   final TripStatus status;
   final DateTime queuedAt;
@@ -13,6 +14,7 @@ class TripModel {
   const TripModel({
     required this.id,
     required this.hallId,
+    this.sessionId,
     required this.matric,
     required this.status,
     required this.queuedAt,
@@ -24,10 +26,12 @@ class TripModel {
     TripStatus? status,
     DateTime? startedAt,
     DateTime? returnedAt,
+    String? sessionId,
   }) {
     return TripModel(
       id: id,
       hallId: hallId,
+      sessionId: sessionId ?? this.sessionId,
       matric: matric,
       status: status ?? this.status,
       queuedAt: queuedAt,
