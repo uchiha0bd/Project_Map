@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/trip_model.dart';
 import '../models/user_model.dart';
+import '../models/student_model.dart';
+import '../services/student_service.dart';
 import '../utils/chat_time.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
 import 'widgets/hall_filter_bar.dart';
@@ -20,9 +23,21 @@ class HistoryView extends StatefulWidget {
 
 class _HistoryViewState extends State<HistoryView> {
   final _searchController = TextEditingController();
+  final StudentService _studentService = StudentService();
+
+  // Cache student lookups so each matric number is fetched only once.
+  final Map<String, Future<StudentModel?>> _studentLookups = {};
+
   String _query = '';
   String? _hallFilter;
   bool _filterInitialised = false;
+
+  Future<StudentModel?> _studentFor(String matric) {
+    return _studentLookups.putIfAbsent(
+      matric,
+      () => _studentService.getStudentByMatric(matric),
+    );
+  }
 
   @override
   void dispose() {
@@ -41,7 +56,10 @@ class _HistoryViewState extends State<HistoryView> {
         _hallFilter = dash.hallById(widget.user.hallId)?.id;
       }
     }
-    final filter = (_hallFilter != null && dash.hallById(_hallFilter!) != null) ? _hallFilter : null;
+
+    final filter = (_hallFilter != null && dash.hallById(_hallFilter!) != null)
+        ? _hallFilter
+        : null;
 
     final trips = dash
         .returnedTrips(hallId: filter)
@@ -51,7 +69,9 @@ class _HistoryViewState extends State<HistoryView> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: TabAppBar(
-        subtitle: widget.user.role == 'chief' ? 'CHIEF SUPERVISOR / HISTORY' : 'EXAM SESSION / HISTORY',
+        subtitle: widget.user.role == 'chief'
+            ? 'CHIEF SUPERVISOR / HISTORY'
+            : 'EXAM SESSION / HISTORY',
       ),
       body: Column(
         children: [
@@ -62,7 +82,8 @@ class _HistoryViewState extends State<HistoryView> {
                 TextField(
                   controller: _searchController,
                   textCapitalization: TextCapitalization.characters,
-                  onChanged: (v) => setState(() => _query = v.trim().toUpperCase()),
+                  onChanged: (v) =>
+                      setState(() => _query = v.trim().toUpperCase()),
                   decoration: InputDecoration(
                     hintText: 'Search matric number',
                     prefixIcon: const Icon(Icons.search),
@@ -98,8 +119,14 @@ class _HistoryViewState extends State<HistoryView> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey, letterSpacing: 0.5)),
+              child: Text(
+                '${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                  letterSpacing: 0.5,
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -108,7 +135,9 @@ class _HistoryViewState extends State<HistoryView> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        _query.isEmpty ? 'No completed trips yet.' : 'No trips match "$_query".',
+                        _query.isEmpty
+                            ? 'No completed trips yet.'
+                            : 'No trips match "$_query".',
                         style: const TextStyle(color: Colors.grey),
                       ),
                     ),
@@ -116,7 +145,8 @@ class _HistoryViewState extends State<HistoryView> {
                 : ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                     itemCount: trips.length,
-                    itemBuilder: (context, i) => _tripCard(context, dash, trips[i]),
+                    itemBuilder: (context, i) =>
+                        _tripCard(context, dash, trips[i]),
                   ),
           ),
         ],
@@ -136,7 +166,9 @@ class _HistoryViewState extends State<HistoryView> {
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: late ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0)),
+        side: BorderSide(
+          color: late ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
+        ),
       ),
       child: ListTile(
         onTap: () => showHistorySheet(context, t.matric),
@@ -144,11 +176,30 @@ class _HistoryViewState extends State<HistoryView> {
           late ? Icons.warning_amber_rounded : Icons.check_circle_outline,
           color: late ? Colors.red : Colors.green,
         ),
-        title: Text(t.matric, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(
-          '$hallName · ${formatDate(start)}\n'
-          '${formatClock(start)}${end == null ? '' : ' – ${formatClock(end)}'}',
-          style: const TextStyle(fontSize: 12),
+        title: Text(
+          t.matric,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: FutureBuilder<StudentModel?>(
+          future: _studentFor(t.matric),
+          builder: (context, snapshot) {
+            final student = snapshot.data;
+
+            final studentName =
+                snapshot.connectionState == ConnectionState.waiting
+                ? 'Loading student details...'
+                : student?.fullName ?? 'Student details unavailable';
+
+            final gender = student?.gender ?? 'Unknown gender';
+
+            return Text(
+              '$studentName · $gender\n'
+              '$hallName · ${formatDate(start)}\n'
+              '${formatClock(start)}'
+              '${end == null ? '' : ' – ${formatClock(end)}'}',
+              style: const TextStyle(fontSize: 12),
+            );
+          },
         ),
         isThreeLine: true,
         trailing: Column(
@@ -163,7 +214,10 @@ class _HistoryViewState extends State<HistoryView> {
               ),
             ),
             if (late)
-              const Text('OVERDUE', style: TextStyle(fontSize: 10, color: Colors.red)),
+              const Text(
+                'OVERDUE',
+                style: TextStyle(fontSize: 10, color: Colors.red),
+              ),
           ],
         ),
       ),

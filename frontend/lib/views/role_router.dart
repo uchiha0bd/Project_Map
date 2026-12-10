@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../viewmodels/auth_viewmodel.dart';
+import '../viewmodels/exam_session_viewmodel.dart';
 import 'login_view.dart';
 import 'email_verification_view.dart';
 import 'main_shell.dart';
@@ -12,9 +13,9 @@ class RoleRouter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final authVM = Provider.of<AuthViewModel>(context);
+    final authVM = context.watch<AuthViewModel>();
+    final user = authVM.currentUser;
 
-    // If still checking phone disk on launch, show a loading indicator
     if (authVM.isLoading) {
       return const Scaffold(
         backgroundColor: Colors.white,
@@ -24,20 +25,25 @@ class RoleRouter extends StatelessWidget {
       );
     }
 
-    final user = authVM.currentUser;
-
-    // No user saved on phone? Go to Login
     if (user == null) {
+      context.read<ExamSessionViewModel>().stop();
       return const LoginView();
     }
 
-    // Unverified users must verify their email before accessing dashboards.
     if (!authVM.isEmailVerified) {
+      context.read<ExamSessionViewModel>().stop();
       return const EmailVerificationView();
     }
 
-    // User is saved on phone! Open their dashboard immediately
-    // ChatSessionScope keeps the messaging listeners alive while signed in.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+
+      context.read<ExamSessionViewModel>().start(
+        uid: user.uid,
+        role: user.role,
+      );
+    });
+
     return ChatSessionScope(
       user: user,
       child: MainShell(user: user),

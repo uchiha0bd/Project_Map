@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -49,7 +50,18 @@ class AuthViewModel extends ChangeNotifier {
     return error.toString().replaceFirst('Exception: ', '');
   }
 
-  // Restore an existing Firebase session when the app starts.
+  Future<void> _loadVerifiedProfile(String uid) async {
+    final user = await _authService.getUserProfile(uid);
+
+    if (user == null) {
+      throw Exception('Your user profile was not found.');
+    }
+
+    _currentUser = user;
+
+    // Synchronise existing and newly verified accounts.
+    await _authService.syncStaffDirectory(user);
+  }
 
   Future<void> initializeSession() async {
     try {
@@ -62,10 +74,9 @@ class AuthViewModel extends ChangeNotifier {
           final refreshedUser = _authService.currentUser;
 
           if (refreshedUser != null) {
-            _currentUser = await _authService.getUserProfile(refreshedUser.uid);
+            await _loadVerifiedProfile(refreshedUser.uid);
           }
         } else {
-          // Keep the Firebase session, but don't read Firestore.
           _currentUser = UserModel(
             uid: firebaseUser.uid,
             email: firebaseUser.email ?? '',
@@ -98,11 +109,7 @@ class AuthViewModel extends ChangeNotifier {
       _isEmailVerified = await _authService.reloadEmailVerification();
 
       if (_isEmailVerified) {
-        _currentUser = await _authService.getUserProfile(firebaseUser.uid);
-
-        if (_currentUser == null) {
-          throw Exception('Your user profile was not found.');
-        }
+        await _loadVerifiedProfile(firebaseUser.uid);
       } else {
         _currentUser = UserModel(
           uid: firebaseUser.uid,
@@ -151,6 +158,7 @@ class AuthViewModel extends ChangeNotifier {
       } catch (e) {
         _errorMessage = _getErrorMessage(e);
       }
+
       _isLoading = false;
       notifyListeners();
       return true;
@@ -161,8 +169,6 @@ class AuthViewModel extends ChangeNotifier {
       return false;
     }
   }
-
-  // Check whether the user's email has been verified.
 
   Future<bool> checkEmailVerification() async {
     try {
@@ -175,11 +181,7 @@ class AuthViewModel extends ChangeNotifier {
           throw Exception('No authenticated user found.');
         }
 
-        _currentUser = await _authService.getUserProfile(firebaseUser.uid);
-
-        if (_currentUser == null) {
-          throw Exception('Your user profile was not found.');
-        }
+        await _loadVerifiedProfile(firebaseUser.uid);
       }
 
       _errorMessage = null;
@@ -192,7 +194,6 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  // Resend the email verification link.
   Future<bool> resendVerificationEmail() async {
     try {
       await _authService.sendEmailVerification();
@@ -218,11 +219,15 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _currentUser = await _authService.updateUserProfile(
+      final updatedUser = await _authService.updateUserProfile(
         user,
         fullName: fullName,
         staffId: staffId,
       );
+
+      await _authService.syncStaffDirectory(updatedUser);
+
+      _currentUser = updatedUser;
 
       _isSaving = false;
       notifyListeners();

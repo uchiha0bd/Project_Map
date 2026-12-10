@@ -1,207 +1,279 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/hall_model.dart';
+
+import '../models/exam_session_model.dart';
 import '../models/user_model.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
-import 'widgets/hall_filter_bar.dart';
+import '../viewmodels/exam_session_viewmodel.dart';
+import 'session_summary_detail_view.dart';
 import 'widgets/tab_app_bar.dart';
 
-/// Summary tab: totals and averages for finished trips, plus a per-hall breakdown.
-class SummaryView extends StatefulWidget {
+class SummaryView extends StatelessWidget {
   final UserModel user;
 
   const SummaryView({super.key, required this.user});
 
   @override
-  State<SummaryView> createState() => _SummaryViewState();
-}
-
-/// Numbers for one group of finished trips.
-class _Stats {
-  int count = 0;
-  int quick = 0; // under 3 minutes
-  int normal = 0; // 3 minutes up to the limit
-  int late = 0; // at or over the limit
-  Duration total = Duration.zero;
-  Duration longest = Duration.zero;
-
-  Duration get average =>
-      count == 0 ? Duration.zero : Duration(seconds: (total.inSeconds / count).round());
-}
-
-class _SummaryViewState extends State<SummaryView> {
-  static const Duration _quickLimit = Duration(minutes: 3);
-
-  String? _hallFilter;
-  bool _filterInitialised = false;
-
-  _Stats _statsFor(DashboardViewModel dash, String? hallId) {
-    final s = _Stats();
-    final now = DateTime.now();
-    for (final t in dash.returnedTrips(hallId: hallId)) {
-      final d = t.elapsed(now);
-      s.count++;
-      s.total += d;
-      if (d > s.longest) s.longest = d;
-      if (d >= DashboardViewModel.tripLimit) {
-        s.late++;
-      } else if (d >= _quickLimit) {
-        s.normal++;
-      } else {
-        s.quick++;
-      }
-    }
-    return s;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final dash = context.watch<DashboardViewModel>();
-
-    if (!_filterInitialised && dash.halls.isNotEmpty) {
-      _filterInitialised = true;
-      if (widget.user.role != 'chief') {
-        _hallFilter = dash.hallById(widget.user.hallId)?.id;
-      }
+    // Additional role protection, even if this screen is opened directly.
+    if (user.role != 'chief') {
+      return const Scaffold(
+        body: Center(child: Text('Access denied. Chief Supervisor only.')),
+      );
     }
-    final filter = (_hallFilter != null && dash.hallById(_hallFilter!) != null) ? _hallFilter : null;
 
-    final stats = _statsFor(dash, filter);
-    final outNow = filter == null ? dash.totalActive : dash.activeCount(filter);
-    final queued = filter == null ? dash.totalQueued : dash.queue(filter).length;
+    final sessionVM = context.watch<ExamSessionViewModel>();
+    final dashboardVM = context.watch<DashboardViewModel>();
+
+    final sessions = [...sessionVM.sessions]
+      ..sort((a, b) => b.startAt.compareTo(a.startAt));
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      appBar: TabAppBar(
-        subtitle: widget.user.role == 'chief' ? 'CHIEF SUPERVISOR / SUMMARY' : 'EXAM SESSION / SUMMARY',
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          HallFilterBar(
-            halls: dash.halls,
-            selectedHallId: filter,
-            onChanged: (v) => setState(() => _hallFilter = v),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _tile('Completed', '${stats.count}', const Color(0xFF0F172A)),
-              const SizedBox(width: 10),
-              _tile('Out now', '$outNow', const Color(0xFF0F172A)),
-              const SizedBox(width: 10),
-              _tile('In queue', '$queued', Colors.amber[800]!),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _tile('Avg time', DashboardViewModel.formatDuration(stats.average), const Color(0xFF0F172A)),
-              const SizedBox(width: 10),
-              _tile('Longest', DashboardViewModel.formatDuration(stats.longest), const Color(0xFF0F172A)),
-              const SizedBox(width: 10),
-              _tile('Returned late', '${stats.late}', Colors.red[700]!),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Text('Trip duration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: _cardDecoration(),
-            child: Column(
-              children: [
-                _barRow('Under 3 min', stats.quick, stats.count, Colors.green),
-                const SizedBox(height: 12),
-                _barRow('3 min – ${DashboardViewModel.tripLimit.inMinutes} min', stats.normal,
-                    stats.count, Colors.amber[700]!),
-                const SizedBox(height: 12),
-                _barRow('Over ${DashboardViewModel.tripLimit.inMinutes} min', stats.late, stats.count,
-                    Colors.red),
-              ],
-            ),
-          ),
-          if (filter == null && dash.halls.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            const Text('By hall', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            for (final hall in dash.halls) _hallCard(dash, hall),
-          ],
-        ],
-      ),
+      appBar: const TabAppBar(subtitle: 'CHIEF SUPERVISOR / SESSION SUMMARY'),
+      body: _buildBody(context, sessionVM, dashboardVM, sessions),
     );
   }
 
-  BoxDecoration _cardDecoration() => BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+  Widget _buildBody(
+    BuildContext context,
+    ExamSessionViewModel sessionVM,
+    DashboardViewModel dashboardVM,
+    List<ExamSessionModel> sessions,
+  ) {
+    if (sessionVM.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (sessionVM.errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.red, size: 40),
+              const SizedBox(height: 12),
+              const Text(
+                'Unable to load exam sessions.',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(sessionVM.errorMessage!, textAlign: TextAlign.center),
+            ],
+          ),
+        ),
       );
+    }
 
-  Widget _tile(String label, String value, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: _cardDecoration(),
-        child: Column(
-          children: [
-            Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color)),
-            const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-          ],
+    if (sessions.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event_note_outlined, size: 48, color: Colors.grey),
+              SizedBox(height: 12),
+              Text(
+                'No exam sessions found',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              SizedBox(height: 6),
+              Text(
+                'Your exam sessions will appear here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Exam Session Reports',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Select an exam session to view its trip summary and export a report.',
+          style: TextStyle(fontSize: 13, color: Colors.grey),
+        ),
+        const SizedBox(height: 16),
+
+        for (final session in sessions)
+          _sessionCard(context, dashboardVM, session),
+      ],
+    );
+  }
+
+  Widget _sessionCard(
+    BuildContext context,
+    DashboardViewModel dashboardVM,
+    ExamSessionModel session,
+  ) {
+    final hall = dashboardVM.hallById(session.hallId);
+    final hallName = hall?.name ?? 'Unknown Hall';
+
+    final status = session.status;
+    final statusLabel = switch (status) {
+      ExamSessionStatus.scheduled => 'Scheduled',
+      ExamSessionStatus.ongoing => 'Ongoing',
+      ExamSessionStatus.completed => 'Completed',
+    };
+
+    final statusColor = switch (status) {
+      ExamSessionStatus.scheduled => Colors.blue,
+      ExamSessionStatus.ongoing => Colors.green,
+      ExamSessionStatus.completed => Colors.grey,
+    };
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => SessionSummaryDetailView(
+                session: session,
+                hallName: hallName,
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      session.subject,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _infoRow(Icons.location_on_outlined, hallName),
+              const SizedBox(height: 7),
+              _infoRow(
+                Icons.calendar_today_outlined,
+                _formatDate(session.startAt),
+              ),
+              const SizedBox(height: 7),
+              _infoRow(
+                Icons.access_time,
+                '${_formatTime(session.startAt)} – ${_formatTime(session.endAt)}',
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    'View session report',
+                    style: TextStyle(
+                      color: Color(0xFF0F172A),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(width: 5),
+                  Icon(
+                    Icons.arrow_forward_ios,
+                    size: 12,
+                    color: Color(0xFF0F172A),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _barRow(String label, int value, int total, Color color) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _infoRow(IconData icon, String text) {
+    return Row(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 12)),
-            Text('$value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-          ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(
-            value: total == 0 ? 0 : value / total,
-            minHeight: 8,
-            color: color,
-            backgroundColor: const Color(0xFFE2E8F0),
+        Icon(icon, size: 16, color: Colors.grey),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 13, color: Color(0xFF475569)),
           ),
         ),
       ],
     );
   }
 
-  Widget _hallCard(DashboardViewModel dash, HallModel hall) {
-    final s = _statsFor(dash, hall.id);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(hall.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 6),
-          Text(
-            '${s.count} completed · avg ${DashboardViewModel.formatDuration(s.average)} · '
-            '${s.late} returned late',
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '${dash.activeCount(hall.id)} out now · ${dash.queue(hall.id).length} in queue',
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-        ],
-      ),
-    );
+  String _formatDate(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _formatTime(DateTime date) {
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = date.hour >= 12 ? 'PM' : 'AM';
+
+    return '$hour:$minute $period';
   }
 }

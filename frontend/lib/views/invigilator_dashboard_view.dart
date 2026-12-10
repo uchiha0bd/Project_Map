@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/student_model.dart';
 import '../models/trip_model.dart';
 import '../services/student_service.dart';
 import '../viewmodels/auth_viewmodel.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
+import '../viewmodels/exam_session_viewmodel.dart';
 import 'camera_scanner_view.dart';
 import 'profile_view.dart';
 import 'widgets/history_sheet.dart';
@@ -13,7 +15,8 @@ class InvigilatorDashboardView extends StatefulWidget {
   const InvigilatorDashboardView({super.key});
 
   @override
-  State<InvigilatorDashboardView> createState() => _InvigilatorDashboardViewState();
+  State<InvigilatorDashboardView> createState() =>
+      _InvigilatorDashboardViewState();
 }
 
 class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
@@ -30,7 +33,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     super.dispose();
   }
 
-  // Looks up the student from Cloud Firestore
+  // Looks up the student from Cloud Firestore.
   Future<void> _lookupStudent(String rawMatric) async {
     final matric = rawMatric.trim().toUpperCase();
     if (matric.isEmpty) return;
@@ -52,14 +55,17 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     if (student == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Matric "$matric" not found in registry. You can still proceed or check ID.'),
+          content: Text(
+            'Matric "$matric" not found in registry. '
+            'You can still proceed or check ID.',
+          ),
           backgroundColor: Colors.orange[800],
         ),
       );
     }
   }
 
-  // Opens Camera QR Scanner and auto-identifies student
+  // Opens Camera QR Scanner and auto-identifies student.
   Future<void> _openCameraScanner() async {
     final scannedCode = await Navigator.push<String>(
       context,
@@ -72,36 +78,43 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     }
   }
 
-  void _handleStart(String hallId) {
+  void _handleStart(String hallId, String sessionId) {
     final dash = context.read<DashboardViewModel>();
     final matric = _matricController.text.trim();
 
-    final result = dash.startTrip(hallId, matric);
+    final result = dash.startTrip(hallId, matric, sessionId: sessionId);
 
     String message;
+
     switch (result) {
       case StartTripResult.started:
         message = 'Timer started for ${_identifiedStudent?.fullName ?? matric}';
         _matricController.clear();
         setState(() => _identifiedStudent = null);
         break;
+
       case StartTripResult.queued:
         message = 'Hall is full - student added to the queue';
         _matricController.clear();
         setState(() => _identifiedStudent = null);
         break;
+
       case StartTripResult.invalidMatric:
         message = 'Invalid matric number (format: B23CS1099)';
         break;
+
       case StartTripResult.duplicate:
         message = 'This student is already out or in a queue';
         break;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _refreshData() async {
     await Future.delayed(const Duration(milliseconds: 300));
+
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -116,6 +129,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
   Widget build(BuildContext context) {
     final authVM = context.watch<AuthViewModel>();
     final dash = context.watch<DashboardViewModel>();
+    final sessionVM = context.watch<ExamSessionViewModel>();
     final user = authVM.currentUser;
 
     if (dash.halls.isEmpty) {
@@ -126,12 +140,19 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           elevation: 0,
           title: const Text(
             'UTM Counter',
-            style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 18),
+            style: TextStyle(
+              color: Color(0xFF0F172A),
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+            ),
           ),
           actions: [
             IconButton(
               tooltip: 'My profile',
-              icon: const Icon(Icons.account_circle_outlined, color: Color(0xFF0F172A)),
+              icon: const Icon(
+                Icons.account_circle_outlined,
+                color: Color(0xFF0F172A),
+              ),
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const ProfileView()),
@@ -141,19 +162,28 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         ),
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.meeting_room_outlined, size: 72, color: Colors.grey[400]),
+                Icon(
+                  Icons.meeting_room_outlined,
+                  size: 72,
+                  color: Colors.grey[400],
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'No Exam Halls Available',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Please ask the Chief Invigilator to add an exam venue to begin recording student trips.',
+                  'Please ask the Chief Invigilator to add an exam '
+                  'venue to begin recording student trips.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: Colors.grey),
                 ),
@@ -179,9 +209,25 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     }
 
     final hall = dash.hallById(_selectedHallId!) ?? dash.halls.first;
+
+    final now = DateTime.now();
+
+    final matchingSessions = sessionVM.sessions.where((session) {
+      return session.hallId == hall.id &&
+          user != null &&
+          session.invigilatorUids.contains(user.uid) &&
+          !now.isBefore(session.startAt) &&
+          now.isBefore(session.endAt);
+    }).toList();
+
+    final hasExactlyOneSession = matchingSessions.length == 1;
+    final activeSession = hasExactlyOneSession ? matchingSessions.first : null;
+
     final active = dash.activeTrips(hall.id);
     final queue = dash.queue(hall.id);
     final isFull = dash.isFull(hall.id);
+
+    final canStartTrip = !sessionVM.isLoading && hasExactlyOneSession;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -193,7 +239,11 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           children: [
             const Text(
               'UTM Counter',
-              style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700, fontSize: 18),
+              style: TextStyle(
+                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+              ),
             ),
             Text(
               'EXAM SESSION / ${hall.name.toUpperCase()}',
@@ -210,7 +260,10 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           ),
           IconButton(
             tooltip: 'My profile',
-            icon: const Icon(Icons.account_circle_outlined, color: Color(0xFF0F172A)),
+            icon: const Icon(
+              Icons.account_circle_outlined,
+              color: Color(0xFF0F172A),
+            ),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ProfileView()),
@@ -223,13 +276,16 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         color: const Color(0xFF0F172A),
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Hall Selector Dropdown
+              // Hall Selector Dropdown.
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
@@ -237,28 +293,45 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.meeting_room_outlined, color: Color(0xFF0F172A), size: 20),
+                    const Icon(
+                      Icons.meeting_room_outlined,
+                      color: Color(0xFF0F172A),
+                      size: 20,
+                    ),
                     const SizedBox(width: 10),
-                    const Text('Hall:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text(
+                      'Hall:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
                           value: hall.id,
                           isExpanded: true,
-                          icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF0F172A)),
+                          icon: const Icon(
+                            Icons.arrow_drop_down,
+                            color: Color(0xFF0F172A),
+                          ),
                           items: dash.halls.map((h) {
                             return DropdownMenuItem<String>(
                               value: h.id,
                               child: Text(
                                 h.name,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             );
                           }).toList(),
                           onChanged: (newHallId) {
-                            if (newHallId != null && newHallId != _selectedHallId) {
+                            if (newHallId != null &&
+                                newHallId != _selectedHallId) {
                               setState(() {
                                 _selectedHallId = newHallId;
                               });
@@ -272,24 +345,38 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 12),
 
-              // Capacity Pill
+              // Capacity Pill.
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
-                  color: isFull ? const Color(0xFFFEF2F2) : const Color(0xFFECFDF5),
+                  color: isFull
+                      ? const Color(0xFFFEF2F2)
+                      : const Color(0xFFECFDF5),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isFull ? const Color(0xFFFECACA) : const Color(0xFFA7F3D0)),
+                  border: Border.all(
+                    color: isFull
+                        ? const Color(0xFFFECACA)
+                        : const Color(0xFFA7F3D0),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Icon(isFull ? Icons.warning_amber : Icons.check_circle_outline,
-                        size: 18, color: isFull ? Colors.red : Colors.green),
+                    Icon(
+                      isFull ? Icons.warning_amber : Icons.check_circle_outline,
+                      size: 18,
+                      color: isFull ? Colors.red : Colors.green,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         isFull
-                            ? 'Capacity: ${active.length}/${hall.maxCapacity} (HALL FULL - Trips will queue)'
-                            : 'Capacity: ${active.length}/${hall.maxCapacity} (${hall.maxCapacity - active.length} slot available)',
+                            ? 'Capacity: ${active.length}/${hall.maxCapacity} '
+                                  '(HALL FULL - Trips will queue)'
+                            : 'Capacity: ${active.length}/${hall.maxCapacity} '
+                                  '(${hall.maxCapacity - active.length} slot available)',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -302,7 +389,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 16),
 
-              // --- TRIP REQUEST CARD (MATCHING SLIDE 6 WIREFRAME) ---
+              // Trip Request Card.
               Card(
                 elevation: 0,
                 color: Colors.white,
@@ -311,13 +398,16 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                   side: const BorderSide(color: Color(0xFFE2E8F0)),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16.0),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Start a washroom trip (${hall.name})',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
@@ -326,17 +416,25 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 1. Scan Student QR Button
+                      // Scan Student QR Button.
                       SizedBox(
                         width: double.infinity,
                         height: 44,
                         child: OutlinedButton.icon(
                           onPressed: _openCameraScanner,
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFF0F172A), width: 1.5),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            side: const BorderSide(
+                              color: Color(0xFF0F172A),
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                          icon: const Icon(Icons.qr_code_scanner, color: Color(0xFF0F172A)),
+                          icon: const Icon(
+                            Icons.qr_code_scanner,
+                            color: Color(0xFF0F172A),
+                          ),
                           label: const Text(
                             'Scan Student QR',
                             style: TextStyle(
@@ -349,7 +447,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                       ),
                       const SizedBox(height: 14),
 
-                      // 2. Matric Number Input Field
+                      // Matric Number Input Field.
                       TextField(
                         controller: _matricController,
                         textCapitalization: TextCapitalization.characters,
@@ -357,30 +455,45 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                         decoration: InputDecoration(
                           labelText: 'Matric Number',
                           hintText: 'e.g. B23CS1001',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                           suffixIcon: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
                                 tooltip: 'Verify from Cloud Registry',
-                                icon: const Icon(Icons.search, color: Color(0xFF0F172A)),
-                                onPressed: () => _lookupStudent(_matricController.text),
+                                icon: const Icon(
+                                  Icons.search,
+                                  color: Color(0xFF0F172A),
+                                ),
+                                onPressed: () =>
+                                    _lookupStudent(_matricController.text),
                               ),
                               IconButton(
                                 tooltip: 'Student History',
-                                icon: const Icon(Icons.history, color: Colors.grey),
-                                onPressed: () => showHistorySheet(context, _matricController.text),
+                                icon: const Icon(
+                                  Icons.history,
+                                  color: Colors.grey,
+                                ),
+                                onPressed: () => showHistorySheet(
+                                  context,
+                                  _matricController.text,
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ),
 
-                      // 3. Live Search Indicator
+                      // Live Search Indicator.
                       if (_isSearchingStudent)
                         const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12.0),
+                          padding: EdgeInsets.symmetric(vertical: 12),
                           child: Center(
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -388,19 +501,24 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                                 SizedBox(
                                   width: 16,
                                   height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                                 SizedBox(width: 10),
                                 Text(
                                   'Verifying student from Cloud Registry...',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                         ),
 
-                      // 4. Student Identification Preview Card (From Cloud)
+                      // Student Identification Preview Card.
                       if (_identifiedStudent != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -414,11 +532,16 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Row(
                                     children: [
-                                      Icon(Icons.check_circle, size: 16, color: Color(0xFF16A34A)),
+                                      Icon(
+                                        Icons.check_circle,
+                                        size: 16,
+                                        color: Color(0xFF16A34A),
+                                      ),
                                       SizedBox(width: 6),
                                       Text(
                                         'Verified Student',
@@ -431,7 +554,11 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                                     ],
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.close, size: 16, color: Colors.grey),
+                                    icon: const Icon(
+                                      Icons.close,
+                                      size: 16,
+                                      color: Colors.grey,
+                                    ),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(),
                                     onPressed: () {
@@ -457,11 +584,17 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                                 children: [
                                   Text(
                                     'Matric: ${_identifiedStudent!.matricNumber}',
-                                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                    ),
                                   ),
                                   const SizedBox(width: 12),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: _identifiedStudent!.isMale
                                           ? const Color(0xFFDBEAFE)
@@ -474,8 +607,8 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
                                         color: _identifiedStudent!.isMale
-                                          ? const Color(0xFF1E40AF)
-                                          : const Color(0xFF9D174D),
+                                            ? const Color(0xFF1E40AF)
+                                            : const Color(0xFF9D174D),
                                       ),
                                     ),
                                   ),
@@ -488,19 +621,34 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
 
                       const SizedBox(height: 14),
 
-                      // 5. Submit Action Button
+                      // Submit Action Button.
                       SizedBox(
                         width: double.infinity,
                         height: 44,
                         child: ElevatedButton(
-                          onPressed: () => _handleStart(hall.id),
+                          onPressed: canStartTrip
+                              ? () => _handleStart(hall.id, activeSession!.id)
+                              : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF0F172A),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
                           child: Text(
-                            isFull ? 'Put in Queue (#${queue.length + 1})' : 'Start Timer',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                            sessionVM.isLoading
+                                ? 'Loading Exam Session...'
+                                : !hasExactlyOneSession
+                                ? matchingSessions.isEmpty
+                                      ? 'No Active Exam Session'
+                                      : 'Multiple Active Sessions Found'
+                                : isFull
+                                ? 'Put in Queue (#${queue.length + 1})'
+                                : 'Start Timer',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
@@ -510,12 +658,18 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 20),
 
-              // Active Trips Section
+              // Active Trips Section.
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Active trips', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  Text('${active.length} students out', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  const Text(
+                    'Active trips',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '${active.length} students out',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -524,18 +678,24 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Center(
-                    child: Text('No students outside this hall.', style: TextStyle(color: Colors.grey)),
+                    child: Text(
+                      'No students outside this hall.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
                   ),
                 )
               else
-                ...active.map((trip) => _buildTripCard(
-                      trip: trip,
-                      time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
-                      isOverdue: dash.isOverdue(trip),
-                      onReturn: () => context.read<DashboardViewModel>().returnTrip(trip.id),
-                    )),
+                ...active.map(
+                  (trip) => _buildTripCard(
+                    trip: trip,
+                    time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
+                    isOverdue: dash.isOverdue(trip),
+                    onReturn: () =>
+                        context.read<DashboardViewModel>().returnTrip(trip.id),
+                  ),
+                ),
 
-              // Queue Section
+              // Queue Section.
               if (queue.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -551,15 +711,26 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('Waiting queue (${queue.length})',
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                          Text('Hall: ${hall.name}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                          Text(
+                            'Waiting queue (${queue.length})',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Hall: ${hall.name}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 10),
                       for (var i = 0; i < queue.length; i++)
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4.0),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Row(
                             children: [
                               CircleAvatar(
@@ -578,26 +749,46 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                               Expanded(
                                 child: Text(
                                   queue[i].matric,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                               if (i == 0 && !isFull)
                                 Padding(
-                                  padding: const EdgeInsets.only(right: 6.0),
+                                  padding: const EdgeInsets.only(right: 6),
                                   child: ElevatedButton(
-                                    onPressed: () => context.read<DashboardViewModel>().approveNext(hall.id),
+                                    onPressed: () => context
+                                        .read<DashboardViewModel>()
+                                        .approveNext(hall.id),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: Colors.green[700],
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 0,
+                                      ),
                                       minimumSize: const Size(60, 28),
                                     ),
-                                    child: const Text('Approve', style: TextStyle(color: Colors.white, fontSize: 11)),
+                                    child: const Text(
+                                      'Approve',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               IconButton(
                                 tooltip: 'Remove from queue',
-                                icon: const Icon(Icons.close, size: 18, color: Colors.grey),
-                                onPressed: () => context.read<DashboardViewModel>().cancelQueued(queue[i].id),
+                                icon: const Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color: Colors.grey,
+                                ),
+                                onPressed: () => context
+                                    .read<DashboardViewModel>()
+                                    .cancelQueued(queue[i].id),
                               ),
                             ],
                           ),
@@ -625,20 +816,33 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: isOverdue ? Colors.red : const Color(0xFFE2E8F0)),
+        side: BorderSide(
+          color: isOverdue ? Colors.red : const Color(0xFFE2E8F0),
+        ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14.0),
+        padding: const EdgeInsets.all(14),
         child: Column(
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(trip.matric, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                Text(
+                  trip.matric,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: isOverdue ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+                    color: isOverdue
+                        ? const Color(0xFFFEE2E2)
+                        : const Color(0xFFDCFCE7),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -664,7 +868,10 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     color: isOverdue ? Colors.red : Colors.green[800],
                   ),
                 ),
-                OutlinedButton(onPressed: onReturn, child: const Text('Mark returned')),
+                OutlinedButton(
+                  onPressed: onReturn,
+                  child: const Text('Mark returned'),
+                ),
               ],
             ),
           ],
