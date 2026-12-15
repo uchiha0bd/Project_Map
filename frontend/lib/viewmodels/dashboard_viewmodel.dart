@@ -12,14 +12,15 @@ enum StartTripResult { started, queued, invalidMatric, duplicate }
 /// Synced live with Cloud Firestore and cached locally on the phone.
 class DashboardViewModel extends ChangeNotifier {
   static const Duration tripLimit = Duration(minutes: 6);
+  static const Duration gracePeriod = Duration(minutes: 3);
   static const Duration maxTripCeiling = Duration(minutes: 30);
+  static const int genderCapacityLimit = 2;
 
   static final RegExp _matricPattern = RegExp(r'^[A-Z]\d{2}[A-Z]{2}\d{4}$');
 
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-
   List<HallModel> _halls = [];
   List<TripModel> _trips = [];
+  final Set<String> _acknowledgedOverdueTripIds = {};
 
   StreamSubscription<QuerySnapshot>? _hallsSubscription;
   StreamSubscription<QuerySnapshot>? _tripsSubscription;
@@ -37,6 +38,14 @@ class DashboardViewModel extends ChangeNotifier {
     });
   }
 
+  FirebaseFirestore? get _db {
+    try {
+      return FirebaseFirestore.instance;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   void dispose() {
     _ticker?.cancel();
@@ -48,8 +57,11 @@ class DashboardViewModel extends ChangeNotifier {
   // ---------- Firestore Synchronization ----------
 
   void _initFirestoreListeners() {
+    final db = _db;
+    if (db == null) return;
+
     try {
-      _hallsSubscription = _firestore
+      _hallsSubscription = db
           .collection('halls')
           .snapshots()
           .listen(
@@ -61,6 +73,8 @@ class DashboardViewModel extends ChangeNotifier {
                   id: doc.id,
                   name: data['name'] as String? ?? 'Unnamed Hall',
                   maxCapacity: (data['maxCapacity'] as num?)?.toInt() ?? 2,
+                  invigilatorName:
+                      data['invigilatorName'] as String? ?? 'Unassigned',
                 );
               }).toList();
 
@@ -71,7 +85,7 @@ class DashboardViewModel extends ChangeNotifier {
             },
           );
 
-      _tripsSubscription = _firestore
+      _tripsSubscription = db
           .collection('trips')
           .snapshots()
           .listen(
@@ -84,10 +98,12 @@ class DashboardViewModel extends ChangeNotifier {
                   hallId: data['hallId'] as String? ?? '',
                   sessionId: data['sessionId'] as String?,
                   matric: data['matric'] as String? ?? '',
+                  gender: normalizeGender(data['gender'] as String?),
                   status: _parseStatus(data['status'] as String?),
                   queuedAt: _parseDate(data['queuedAt']) ?? DateTime.now(),
                   startedAt: _parseDate(data['startedAt']),
                   returnedAt: _parseDate(data['returnedAt']),
+                  isEscalated: data['isEscalated'] as bool? ?? false,
                 );
               }).toList();
 
@@ -127,7 +143,21 @@ class DashboardViewModel extends ChangeNotifier {
     required String name,
     required int maxCapacity,
   }) async {
-    final docRef = _firestore.collection('halls').doc();
+    final db = _db;
+    if (db == null) {
+      final localId = 'hall_${DateTime.now().microsecondsSinceEpoch}';
+      _halls.add(
+        HallModel(
+          id: localId,
+          name: name.trim(),
+          maxCapacity: maxCapacity,
+        ),
+      );
+      notifyListeners();
+      return localId;
+    }
+
+    final docRef = db.collection('halls').doc();
 
     await docRef.set({
       'id': docRef.id,
@@ -143,7 +173,7 @@ class DashboardViewModel extends ChangeNotifier {
     _halls.removeWhere((h) => h.id == hallId);
     notifyListeners();
 
-    _firestore.collection('halls').doc(hallId).delete().catchError((err) {
+    _db?.collection('halls').doc(hallId).delete().catchError((err) {
       debugPrint('Failed to delete hall from Firestore: $err');
     });
   }
@@ -181,11 +211,43 @@ class DashboardViewModel extends ChangeNotifier {
     return list;
   }
 
+  List<TripModel> maleQueue(String hallId) =>
+      queue(hallId).where((t) => t.isMale).toList();
+
+  List<TripModel> femaleQueue(String hallId) =>
+      queue(hallId).where((t) => t.isFemale).toList();
+
   int activeCount(String hallId) => activeTrips(hallId).length;
 
-  bool isFull(String hallId) {
-    final hall = hallById(hallId);
-    return hall != null && activeCount(hallId) >= hall.maxCapacity;
+  int activeMaleCount(String hallId) =>
+      activeTrips(hallId).where((t) => t.isMale).length;
+
+  int activeFemaleCount(String hallId) =>
+      activeTrips(hallId).where((t) => t.isFemale).length;
+
+  int queuedMaleCount(String hallId) =>
+      queue(hallId).where((t) => t.isMale).length;
+
+  int queuedFemaleCount(String hallId) =>
+      queue(hallId).where((t) => t.isFemale).length;
+
+  bool isMaleFull(String hallId) =>
+      activeMaleCount(hallId) >= genderCapacityLimit;
+
+  bool isFemaleFull(String hallId) =>
+      activeFemaleCount(hallId) >= genderCapacityLimit;
+
+  bool isFullForGender(String hallId, String gender) {
+    return normalizeGender(gender) == 'Female'
+        ? isFemaleFull(hallId)
+        : isMaleFull(hallId);
+  }
+
+  bool isFull(String hallId) => isMaleFull(hallId) && isFemaleFull(hallId);
+
+  bool canApproveTrip(TripModel trip) {
+    return trip.status == TripStatus.queued &&
+        !isFullForGender(trip.hallId, trip.gender);
   }
 
   Duration elapsed(TripModel trip) {
@@ -204,6 +266,28 @@ class DashboardViewModel extends ChangeNotifier {
 
   int overdueCount(String hallId) =>
       activeTrips(hallId).where(isOverdue).length;
+
+  bool isAcknowledged(String tripId) =>
+      _acknowledgedOverdueTripIds.contains(tripId);
+
+  List<TripModel> unacknowledgedOverdueTrips(String hallId) {
+    return activeTrips(hallId)
+        .where(
+          (t) => isOverdue(t) && !t.isEscalated && !isAcknowledged(t.id),
+        )
+        .toList();
+  }
+
+  List<TripModel> get escalatedTrips {
+    final list = _trips
+        .where((t) => t.status == TripStatus.active && t.isEscalated)
+        .toList();
+    list.sort(
+      (a, b) =>
+          (a.startedAt ?? a.queuedAt).compareTo(b.startedAt ?? b.queuedAt),
+    );
+    return list;
+  }
 
   int get totalActive =>
       _trips.where((t) => t.status == TripStatus.active).length;
@@ -253,6 +337,7 @@ class DashboardViewModel extends ChangeNotifier {
   StartTripResult startTrip(
     String hallId,
     String rawMatric, {
+    String gender = 'Male',
     String? sessionId,
   }) {
     final matric = normalizeMatric(rawMatric);
@@ -267,81 +352,139 @@ class DashboardViewModel extends ChangeNotifier {
 
     if (alreadyOut) return StartTripResult.duplicate;
 
+    final normalizedGender = normalizeGender(gender);
     final now = DateTime.now();
     _now = now;
 
-    final full = isFull(hallId);
+    final full = isFullForGender(hallId, normalizedGender);
     final status = full ? TripStatus.queued : TripStatus.active;
 
-    final tempDocRef = _firestore.collection('trips').doc();
+    final db = _db;
+    final tempDocRef = db?.collection('trips').doc();
+    final tripId =
+        tempDocRef?.id ??
+        'local_${now.microsecondsSinceEpoch}_${_trips.length}';
 
     final newTrip = TripModel(
-      id: tempDocRef.id,
+      id: tripId,
       hallId: hallId,
       sessionId: sessionId,
       matric: matric,
+      gender: normalizedGender,
       status: status,
       queuedAt: now,
       startedAt: full ? null : now,
+      isEscalated: false,
     );
 
     _trips.add(newTrip);
     notifyListeners();
 
     final tripData = {
-      'id': tempDocRef.id,
+      'id': tripId,
       'hallId': hallId,
       'sessionId': sessionId,
       'matric': matric,
+      'gender': normalizedGender,
       'status': full ? 'queued' : 'active',
       'queuedAt': now.toIso8601String(),
       'startedAt': full ? null : now.toIso8601String(),
       'returnedAt': null,
+      'isEscalated': false,
     };
 
-    tempDocRef.set(tripData).catchError((err) {
+    tempDocRef?.set(tripData).catchError((err) {
       debugPrint('Failed to save trip to Firestore: $err');
     });
 
     return full ? StartTripResult.queued : StartTripResult.started;
   }
 
-  void returnTrip(String tripId) {
+  /// Marks an active trip as returned and automatically promotes the next
+  /// queued student of the SAME gender in that hall (if capacity allows).
+  /// Returns the auto-approved [TripModel], or null if none was promoted.
+  TripModel? returnTrip(String tripId) {
+    final index = _trips.indexWhere((t) => t.id == tripId);
+    if (index == -1) return null;
+
+    final returningTrip = _trips[index];
     final now = DateTime.now();
     _now = now;
+
+    _acknowledgedOverdueTripIds.remove(tripId);
 
     _update(
       tripId,
       (t) => t.copyWith(status: TripStatus.returned, returnedAt: now),
     );
 
-    _firestore
-        .collection('trips')
+    _db
+        ?.collection('trips')
         .doc(tripId)
         .update({'status': 'returned', 'returnedAt': now.toIso8601String()})
         .catchError((err) {
           debugPrint('Failed to update returned trip in Firestore: $err');
         });
+
+    // Auto-approve the next waiting student of the SAME gender.
+    if (!isFullForGender(returningTrip.hallId, returningTrip.gender)) {
+      final sameGenderWaiting = queue(returningTrip.hallId)
+          .where((t) => t.isMale == returningTrip.isMale)
+          .toList();
+
+      if (sameGenderWaiting.isNotEmpty) {
+        final nextTrip = sameGenderWaiting.first;
+        final promoted = nextTrip.copyWith(
+          status: TripStatus.active,
+          startedAt: now,
+        );
+
+        _update(nextTrip.id, (_) => promoted);
+
+        _db
+            ?.collection('trips')
+            .doc(nextTrip.id)
+            .update({'status': 'active', 'startedAt': now.toIso8601String()})
+            .catchError((err) {
+              debugPrint('Failed to auto-approve queued trip: $err');
+            });
+
+        return promoted;
+      }
+    }
+
+    return null;
   }
 
-  bool approveNext(String hallId) {
+  bool approveNext(String hallId, {String? gender}) {
     final waiting = queue(hallId);
+    if (waiting.isEmpty) return false;
 
-    if (waiting.isEmpty || isFull(hallId)) return false;
+    TripModel? candidate;
+    for (final trip in waiting) {
+      if (gender != null &&
+          normalizeGender(trip.gender) != normalizeGender(gender)) {
+        continue;
+      }
+      if (!isFullForGender(hallId, trip.gender)) {
+        candidate = trip;
+        break;
+      }
+    }
+
+    if (candidate == null) return false;
 
     final now = DateTime.now();
     _now = now;
 
-    final nextTrip = waiting.first;
-
     _update(
-      nextTrip.id,
+      candidate.id,
       (t) => t.copyWith(status: TripStatus.active, startedAt: now),
     );
 
-    _firestore
-        .collection('trips')
-        .doc(nextTrip.id)
+    _db
+        ?.collection('trips')
+        .doc(candidate.id)
         .update({'status': 'active', 'startedAt': now.toIso8601String()})
         .catchError((err) {
           debugPrint('Failed to approve queued trip in Firestore: $err');
@@ -350,12 +493,66 @@ class DashboardViewModel extends ChangeNotifier {
     return true;
   }
 
+  bool approveTripById(String tripId) {
+    final index = _trips.indexWhere((t) => t.id == tripId);
+    if (index == -1) return false;
+
+    final trip = _trips[index];
+    if (!canApproveTrip(trip)) return false;
+
+    final now = DateTime.now();
+    _now = now;
+
+    _update(
+      tripId,
+      (t) => t.copyWith(status: TripStatus.active, startedAt: now),
+    );
+
+    _db
+        ?.collection('trips')
+        .doc(tripId)
+        .update({'status': 'active', 'startedAt': now.toIso8601String()})
+        .catchError((err) {
+          debugPrint('Failed to approve trip in Firestore: $err');
+        });
+
+    return true;
+  }
+
+  void acknowledgeOverdueTrip(String tripId) {
+    _acknowledgedOverdueTripIds.add(tripId);
+    notifyListeners();
+  }
+
+  void escalateTrip(String tripId) {
+    final index = _trips.indexWhere((t) => t.id == tripId);
+    if (index == -1) return;
+
+    final trip = _trips[index];
+    if (trip.status != TripStatus.active) return;
+
+    _acknowledgedOverdueTripIds.add(tripId);
+    if (!trip.isEscalated) {
+      _update(tripId, (t) => t.copyWith(isEscalated: true));
+
+      _db
+          ?.collection('trips')
+          .doc(tripId)
+          .update({'isEscalated': true})
+          .catchError((err) {
+            debugPrint('Failed to escalate trip in Firestore: $err');
+          });
+    } else {
+      notifyListeners();
+    }
+  }
+
   void cancelQueued(String tripId) {
     _trips.removeWhere((t) => t.id == tripId && t.status == TripStatus.queued);
 
     notifyListeners();
 
-    _firestore.collection('trips').doc(tripId).delete().catchError((err) {
+    _db?.collection('trips').doc(tripId).delete().catchError((err) {
       debugPrint('Failed to delete queued trip from Firestore: $err');
     });
   }
@@ -363,6 +560,10 @@ class DashboardViewModel extends ChangeNotifier {
   // ---------- Helpers ----------
 
   static String normalizeMatric(String raw) => raw.trim().toUpperCase();
+
+  static String normalizeGender(String? raw) {
+    return (raw ?? '').trim().toLowerCase() == 'female' ? 'Female' : 'Male';
+  }
 
   static bool isValidMatric(String matric) => _matricPattern.hasMatch(matric);
 

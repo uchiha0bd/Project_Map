@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/exam_session_model.dart';
 import '../models/hall_model.dart';
+import '../models/trip_model.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
 import '../viewmodels/exam_session_viewmodel.dart';
 import 'profile_view.dart';
@@ -17,6 +18,7 @@ class ChiefDashboardView extends StatefulWidget {
 
 class _ChiefDashboardViewState extends State<ChiefDashboardView> {
   Future<void> _showCreateHallAndSessionDialog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
     final result = await showDialog<bool>(
       context: context,
       builder: (_) => const CreateExamSessionDialog(),
@@ -24,7 +26,7 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
 
     if (!mounted || result != true) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       const SnackBar(
         content: Text('Hall and exam session created successfully!'),
         backgroundColor: Colors.green,
@@ -80,6 +82,7 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
 
     final halls = dash.halls;
     final sessions = sessionVM.sessions;
+    final escalated = dash.escalatedTrips;
 
     // Only display upcoming and ongoing exam sessions.
     final displayedSessions = sessions
@@ -163,6 +166,13 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
               _statTile('Overdue', dash.totalOverdue, Colors.red[700]!),
             ],
           ),
+
+          // Urgent Escalation Alert Banner (when grace period expires or staff escalates).
+          if (escalated.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _buildEscalationBanner(context, dash, escalated),
+          ],
+
           const SizedBox(height: 24),
 
           // Chief's upcoming and ongoing exam sessions.
@@ -290,6 +300,106 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
               _buildHallCard(context, dash, hall),
 
           const SizedBox(height: 80),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEscalationBanner(
+    BuildContext context,
+    DashboardViewModel dash,
+    List<TripModel> escalated,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.red.shade300, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.notification_important,
+                color: Colors.red.shade800,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'URGENT ESCALATION (${escalated.length})',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.red.shade900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Immediate supervisor intervention required for unresolved overdue trip(s).',
+            style: TextStyle(fontSize: 12, color: Colors.red.shade800),
+          ),
+          const SizedBox(height: 10),
+          for (final trip in escalated) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              trip.matric,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _buildGenderBadge(trip.gender),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${dash.hallById(trip.hallId)?.name ?? 'Unknown Hall'} · '
+                          'Outside: ${DashboardViewModel.formatDuration(dash.elapsed(trip))}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.red.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      final hall = dash.hallById(trip.hallId);
+                      if (hall != null) {
+                        _inspectHall(context, hall);
+                      }
+                    },
+                    child: const Text('Inspect'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -423,10 +533,16 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
     DashboardViewModel dash,
     HallModel hall,
   ) {
-    final active = dash.activeCount(hall.id);
-    final queued = dash.queue(hall.id).length;
+    final maleActive = dash.activeMaleCount(hall.id);
+    final femaleActive = dash.activeFemaleCount(hall.id);
+    final maleQueued = dash.queuedMaleCount(hall.id);
+    final femaleQueued = dash.queuedFemaleCount(hall.id);
+    final isMaleFull = dash.isMaleFull(hall.id);
+    final isFemaleFull = dash.isFemaleFull(hall.id);
     final overdue = dash.overdueCount(hall.id);
-    final isFull = dash.isFull(hall.id);
+    final hasEscalated = dash
+        .activeTrips(hall.id)
+        .any((trip) => trip.isEscalated);
 
     return Card(
       elevation: 0,
@@ -435,7 +551,9 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(
-          color: isFull ? const Color(0xFFFECACA) : const Color(0xFFE2E8F0),
+          color: hasEscalated || (isMaleFull && isFemaleFull)
+              ? const Color(0xFFFECACA)
+              : const Color(0xFFE2E8F0),
         ),
       ),
       child: Padding(
@@ -466,59 +584,71 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                 ),
               ],
             ),
-            Text(
-              'Max: ${hall.maxCapacity} Students at once',
-              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            const Text(
+              'Limit: 2 Male & 2 Female students at once',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isFull
-                    ? const Color(0xFFFEF2F2)
-                    : const Color(0xFFF0FDF4),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '$active / ${hall.maxCapacity}',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: isFull
-                          ? const Color(0xFFB91C1C)
-                          : const Color(0xFF15803D),
-                    ),
-                  ),
-                  Text(
-                    isFull
-                        ? 'FULL ($queued in Queue)'
-                        : '${hall.maxCapacity - active} Available',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: isFull
-                          ? const Color(0xFFB91C1C)
-                          : const Color(0xFF15803D),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (overdue > 0) ...[
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '$overdue overdue',
-                  style: TextStyle(
-                    color: Colors.red[700],
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+            Row(
+              children: [
+                Expanded(
+                  child: _buildGenderBox(
+                    icon: Icons.male,
+                    label: 'Male Toilet',
+                    active: maleActive,
+                    queued: maleQueued,
+                    isFull: isMaleFull,
+                    accentColor: const Color(0xFF1D4ED8),
                   ),
                 ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildGenderBox(
+                    icon: Icons.female,
+                    label: 'Female Toilet',
+                    active: femaleActive,
+                    queued: femaleQueued,
+                    isFull: isFemaleFull,
+                    accentColor: const Color(0xFFBE185D),
+                  ),
+                ),
+              ],
+            ),
+            if (overdue > 0 || hasEscalated) ...[
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (hasEscalated)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.red[800],
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'ESCALATED',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  if (overdue > 0)
+                    Text(
+                      '$overdue overdue',
+                      style: TextStyle(
+                        color: Colors.red[700],
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                ],
               ),
             ],
             const SizedBox(height: 10),
@@ -535,6 +665,89 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
     );
   }
 
+  Widget _buildGenderBox({
+    required IconData icon,
+    required String label,
+    required int active,
+    required int queued,
+    required bool isFull,
+    required Color accentColor,
+  }) {
+    const limit = DashboardViewModel.genderCapacityLimit;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: isFull ? const Color(0xFFFEF2F2) : const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isFull ? const Color(0xFFFECACA) : const Color(0xFFBBF7D0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: isFull ? Colors.red : accentColor),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey[800],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$active / $limit',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: isFull
+                  ? const Color(0xFFB91C1C)
+                  : const Color(0xFF15803D),
+            ),
+          ),
+          Text(
+            isFull
+                ? 'FULL ($queued queued)'
+                : '${limit - active} Available'
+                      '${queued > 0 ? ' · $queued queued' : ''}',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: isFull
+                  ? const Color(0xFFB91C1C)
+                  : const Color(0xFF15803D),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGenderBadge(String gender) {
+    final isMale = gender.toLowerCase() == 'male';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: isMale ? const Color(0xFFDBEAFE) : const Color(0xFFFCE7F3),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        isMale ? 'Male' : 'Female',
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: isMale ? const Color(0xFF1E40AF) : const Color(0xFF9D174D),
+        ),
+      ),
+    );
+  }
+
   void _inspectHall(BuildContext context, HallModel hall) {
     showModalBottomSheet(
       context: context,
@@ -546,13 +759,14 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
       builder: (_) => Consumer<DashboardViewModel>(
         builder: (context, dash, _) {
           final active = dash.activeTrips(hall.id);
-          final queue = dash.queue(hall.id);
+          final maleQueue = dash.maleQueue(hall.id);
+          final femaleQueue = dash.femaleQueue(hall.id);
 
           return Padding(
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.7,
+                maxHeight: MediaQuery.of(context).size.height * 0.75,
               ),
               child: ListView(
                 shrinkWrap: true,
@@ -580,7 +794,34 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                     return ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(trip.matric),
+                      title: Row(
+                        children: [
+                          Text(trip.matric),
+                          const SizedBox(width: 8),
+                          _buildGenderBadge(trip.gender),
+                          if (trip.isEscalated) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.red[800],
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: const Text(
+                                'ESCALATED',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                       trailing: Text(
                         DashboardViewModel.formatDuration(dash.elapsed(trip)),
                         style: TextStyle(
@@ -592,10 +833,13 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                   }),
                   const SizedBox(height: 12),
                   Text(
-                    'Waiting queue (${queue.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    'Male Waiting Queue (${maleQueue.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1E40AF),
+                    ),
                   ),
-                  if (queue.isEmpty)
+                  if (maleQueue.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: Text(
@@ -603,7 +847,7 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                         style: TextStyle(color: Colors.grey),
                       ),
                     ),
-                  for (var i = 0; i < queue.length; i++)
+                  for (var i = 0; i < maleQueue.length; i++)
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -611,7 +855,45 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                         '#${i + 1}',
                         style: const TextStyle(color: Colors.grey),
                       ),
-                      title: Text(queue[i].matric),
+                      title: Row(
+                        children: [
+                          Text(maleQueue[i].matric),
+                          const SizedBox(width: 8),
+                          _buildGenderBadge(maleQueue[i].gender),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Female Waiting Queue (${femaleQueue.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF9D174D),
+                    ),
+                  ),
+                  if (femaleQueue.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Empty',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  for (var i = 0; i < femaleQueue.length; i++)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Text(
+                        '#${i + 1}',
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                      title: Row(
+                        children: [
+                          Text(femaleQueue[i].matric),
+                          const SizedBox(width: 8),
+                          _buildGenderBadge(femaleQueue[i].gender),
+                        ],
+                      ),
                     ),
                 ],
               ),
