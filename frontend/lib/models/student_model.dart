@@ -1,7 +1,7 @@
 class StudentModel {
   final String matricNumber;
   final String fullName;
-  final String gender; // 'Male' or 'Female'
+  final String gender;
 
   const StudentModel({
     required this.matricNumber,
@@ -9,8 +9,10 @@ class StudentModel {
     required this.gender,
   });
 
-  bool get isMale => gender.toLowerCase() == 'male';
-  bool get isFemale => gender.toLowerCase() == 'female';
+  bool get isMale => gender.trim().toLowerCase() == 'male';
+  bool get isFemale => gender.trim().toLowerCase() == 'female';
+
+  bool get hasValidGender => isMale || isFemale;
 
   Map<String, dynamic> toMap() {
     return {
@@ -23,8 +25,8 @@ class StudentModel {
   factory StudentModel.fromMap(Map<String, dynamic> map, String id) {
     return StudentModel(
       matricNumber: id,
-      fullName: map['fullName'] as String? ?? 'Unknown Student',
-      gender: map['gender'] as String? ?? 'Male',
+      fullName: map['fullName']?.toString() ?? 'Unknown Student',
+      gender: map['gender']?.toString() ?? '',
     );
   }
 }

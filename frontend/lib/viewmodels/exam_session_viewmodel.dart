@@ -39,7 +39,6 @@ class ExamSessionViewModel extends ChangeNotifier {
       .where((session) => session.status == ExamSessionStatus.completed)
       .toList();
 
-  /// Starts listening to sessions based on the user's role.
   void start({required String uid, required String role}) {
     if (_currentUid == uid &&
         _currentRole == role &&
@@ -68,7 +67,6 @@ class ExamSessionViewModel extends ChangeNotifier {
       return;
     }
 
-    // Refresh calculated session statuses every 30 seconds.
     _statusRefreshTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) => notifyListeners(),
@@ -89,13 +87,13 @@ class ExamSessionViewModel extends ChangeNotifier {
     );
   }
 
-  /// Creates an exam session for the logged-in Chief.
   Future<bool> createSession({
     required String hallId,
     required String subject,
     required List<String> invigilatorUids,
     required DateTime startAt,
     required DateTime endAt,
+    required int allowedTripMinutes,
   }) async {
     if (_currentUid == null || _currentRole != 'chief') {
       _errorMessage = 'Only a Chief Supervisor can create exam sessions.';
@@ -115,6 +113,7 @@ class ExamSessionViewModel extends ChangeNotifier {
         invigilatorUids: invigilatorUids,
         startAt: startAt,
         endAt: endAt,
+        allowedTripMinutes: allowedTripMinutes,
       );
 
       _isCreating = false;
@@ -128,7 +127,6 @@ class ExamSessionViewModel extends ChangeNotifier {
     }
   }
 
-  /// Stops listening when the user signs out or changes accounts.
   void stop() {
     _sessionsSubscription?.cancel();
     _sessionsSubscription = null;

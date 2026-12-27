@@ -11,6 +11,7 @@ class ExamSessionModel {
   final DateTime startAt;
   final DateTime endAt;
   final DateTime? createdAt;
+  final int allowedTripMinutes;
 
   const ExamSessionModel({
     required this.id,
@@ -21,6 +22,7 @@ class ExamSessionModel {
     required this.startAt,
     required this.endAt,
     this.createdAt,
+    this.allowedTripMinutes = 10,
   });
 
   ExamSessionStatus get status {
@@ -37,6 +39,8 @@ class ExamSessionModel {
     return ExamSessionStatus.completed;
   }
 
+  bool get isDurationLocked => !DateTime.now().isBefore(startAt);
+
   factory ExamSessionModel.fromMap(Map<String, dynamic> data, String id) {
     return ExamSessionModel(
       id: id,
@@ -47,6 +51,7 @@ class ExamSessionModel {
       startAt: (data['startAt'] as Timestamp).toDate(),
       endAt: (data['endAt'] as Timestamp).toDate(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      allowedTripMinutes: (data['allowedTripMinutes'] as num?)?.toInt() ?? 10,
     );
   }
 
@@ -58,6 +63,7 @@ class ExamSessionModel {
       'invigilatorUids': invigilatorUids,
       'startAt': Timestamp.fromDate(startAt),
       'endAt': Timestamp.fromDate(endAt),
+      'allowedTripMinutes': allowedTripMinutes,
       'createdAt': FieldValue.serverTimestamp(),
     };
   }

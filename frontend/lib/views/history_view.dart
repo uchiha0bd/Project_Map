@@ -157,7 +157,7 @@ class _HistoryViewState extends State<HistoryView> {
   Widget _tripCard(BuildContext context, DashboardViewModel dash, TripModel t) {
     final late = dash.wasOverdue(t);
     final start = t.startedAt!;
-    final end = t.returnedAt;
+    final end = t.returnedAt ?? t.timedOutAt;
     final hallName = dash.hallById(t.hallId)?.name ?? 'Unknown hall';
 
     return Card(
@@ -213,7 +213,12 @@ class _HistoryViewState extends State<HistoryView> {
                 color: late ? Colors.red : Colors.green[800],
               ),
             ),
-            if (late)
+            if (t.timedOutAt != null)
+              Text(
+                t.returnedAt == null ? 'TIMED OUT' : 'RETURNED AFTER TIMEOUT',
+                style: const TextStyle(fontSize: 10, color: Colors.red),
+              )
+            else if (late)
               const Text(
                 'OVERDUE',
                 style: TextStyle(fontSize: 10, color: Colors.red),

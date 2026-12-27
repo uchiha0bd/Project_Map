@@ -49,6 +49,7 @@ class SessionReportPdfService {
               'Scheduled Time',
               '${_formatTime(session.startAt)} - ${_formatTime(session.endAt)}',
             ],
+            ['Allowed Trip Duration', '${session.allowedTripMinutes} minutes'],
             ['Session ID', session.id],
           ]),
 
@@ -57,8 +58,14 @@ class SessionReportPdfService {
           _infoTable([
             ['Completed Trips', '${trips.length}'],
             ['Quick Trips (Under 3 min)', '$quickCount'],
-            ['Normal Trips (3 to under 6 min)', '$normalCount'],
-            ['Overdue Trips (6 min or more)', '$lateCount'],
+            [
+              'Normal Trips (3 to under ${session.allowedTripMinutes} min)',
+              '$normalCount',
+            ],
+            [
+              'Overdue Trips (${session.allowedTripMinutes} min or more)',
+              '$lateCount',
+            ],
             ['Average Duration', _formatDuration(averageDuration)],
             ['Longest Duration', _formatDuration(longestDuration)],
           ]),
@@ -100,14 +107,16 @@ class SessionReportPdfService {
                         'Unknown Student',
                     studentsByMatric[trip.matric]?.gender ?? 'Unknown',
                     trip.startedAt == null ? '-' : _formatTime(trip.startedAt!),
-                    trip.returnedAt == null
+                    (trip.returnedAt ?? trip.timedOutAt) == null
                         ? '-'
-                        : _formatTime(trip.returnedAt!),
-                    _formatDuration(
-                      trip.elapsed(trip.returnedAt ?? DateTime.now()),
-                    ),
-                    trip.elapsed(trip.returnedAt ?? DateTime.now()) >=
-                            const Duration(minutes: 6)
+                        : _formatTime(trip.returnedAt ?? trip.timedOutAt!),
+                    _formatDuration(trip.elapsed(DateTime.now())),
+                    trip.timedOutAt != null
+                        ? (trip.returnedAt == null
+                              ? 'Timed out'
+                              : 'Returned after timeout')
+                        : trip.elapsed(DateTime.now()) >=
+                              Duration(minutes: trip.allowedTripMinutes)
                         ? 'Overdue'
                         : 'Normal',
                   ]),

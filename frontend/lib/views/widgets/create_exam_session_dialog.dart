@@ -16,8 +16,9 @@ class CreateExamSessionDialog extends StatefulWidget {
 
 class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
   final _hallNameController = TextEditingController();
-  final _capacityController = TextEditingController(text: '2');
+  final _capacityController = TextEditingController(text: '4');
   final _subjectController = TextEditingController();
+  final _allowedTripMinutesController = TextEditingController(text: '10');
   final _staffDirectory = StaffDirectoryService();
 
   late DateTime _startAt;
@@ -43,6 +44,7 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
     _hallNameController.dispose();
     _capacityController.dispose();
     _subjectController.dispose();
+    _allowedTripMinutesController.dispose();
     super.dispose();
   }
 
@@ -160,6 +162,9 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
     final hallName = _hallNameController.text.trim();
     final capacity = int.tryParse(_capacityController.text.trim()) ?? 0;
     final subject = _subjectController.text.trim();
+    final allowedTripMinutes = int.tryParse(
+      _allowedTripMinutesController.text.trim(),
+    );
 
     if (_createdHallId == null && hallName.isEmpty) {
       _showMessage('Please enter the exam hall name.');
@@ -173,6 +178,11 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
 
     if (subject.isEmpty) {
       _showMessage('Please enter the exam subject.');
+      return;
+    }
+
+    if (allowedTripMinutes == null || allowedTripMinutes <= 0) {
+      _showMessage('Allowed trip duration must be a positive whole number.');
       return;
     }
 
@@ -195,7 +205,6 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
     });
 
     try {
-      // Create the physical venue only once.
       if (_createdHallId == null) {
         final hallId = await dashboardVM.addHall(
           name: hallName,
@@ -209,13 +218,13 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
         });
       }
 
-      // Create the exam session linked to the newly created venue.
       final success = await sessionVM.createSession(
         hallId: _createdHallId!,
         subject: subject,
         invigilatorUids: _selectedInvigilatorUids.toList(),
         startAt: _startAt,
         endAt: _endAt,
+        allowedTripMinutes: allowedTripMinutes,
       );
 
       if (!mounted) return;
@@ -278,7 +287,6 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
                 const SizedBox(height: 12),
-
                 TextField(
                   controller: _hallNameController,
                   enabled: !isBusy && !hallAlreadyCreated,
@@ -290,7 +298,6 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
                 TextField(
                   controller: _capacityController,
                   enabled: !isBusy && !hallAlreadyCreated,
@@ -302,7 +309,6 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-
                 if (hallAlreadyCreated) ...[
                   const SizedBox(height: 8),
                   const Row(
@@ -318,17 +324,14 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     ],
                   ),
                 ],
-
                 const SizedBox(height: 24),
                 const Divider(),
                 const SizedBox(height: 12),
-
                 const Text(
                   '2. Exam Session Information',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
                 const SizedBox(height: 12),
-
                 TextField(
                   controller: _subjectController,
                   enabled: !isBusy,
@@ -339,14 +342,26 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _allowedTripMinutesController,
+                  enabled: !isBusy,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Allowed Trip Duration (minutes)',
+                    hintText: 'e.g. 10',
+                    helperText:
+                        'Applies to every student trip in this exam session.',
+                    prefixIcon: Icon(Icons.timer_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
                 const SizedBox(height: 18),
                 const Text(
                   'Exam Date',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
-
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -355,14 +370,12 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     label: Text(_formatDate(_startAt)),
                   ),
                 ),
-
                 const SizedBox(height: 12),
                 const Text(
                   'Exam Time',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
-
                 Row(
                   children: [
                     Expanded(
@@ -396,17 +409,14 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 24),
                 const Divider(),
                 const SizedBox(height: 12),
-
                 const Text(
                   '3. Assign Invigilators',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
                 const SizedBox(height: 8),
-
                 StreamBuilder<List<UserModel>>(
                   stream: _staffDirectory.watchInvigilators(),
                   builder: (context, snapshot) {
@@ -475,7 +485,6 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                     );
                   },
                 ),
-
                 if (_errorMessage != null) ...[
                   const SizedBox(height: 16),
                   Container(

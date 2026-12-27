@@ -46,7 +46,7 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
   }
 
   Duration _duration(TripModel trip) {
-    return trip.elapsed(trip.returnedAt ?? DateTime.now());
+    return trip.elapsed(DateTime.now());
   }
 
   Duration _average(List<TripModel> trips) {
@@ -81,13 +81,18 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
     return trips.where((trip) {
       final duration = _duration(trip);
 
-      return duration >= _quickLimit && duration < DashboardViewModel.tripLimit;
+      return duration >= _quickLimit &&
+          duration < Duration(minutes: widget.session.allowedTripMinutes);
     }).length;
   }
 
   int _lateCount(List<TripModel> trips) {
     return trips
-        .where((trip) => _duration(trip) >= DashboardViewModel.tripLimit)
+        .where(
+          (trip) =>
+              _duration(trip) >=
+              Duration(minutes: widget.session.allowedTripMinutes),
+        )
         .length;
   }
 
@@ -202,14 +207,14 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
           _breakdownCard('Under 3 minutes', quick, trips.length, Colors.green),
           const SizedBox(height: 8),
           _breakdownCard(
-            '3 to under ${DashboardViewModel.tripLimit.inMinutes} minutes',
+            '3 to under ${widget.session.allowedTripMinutes} minutes',
             normal,
             trips.length,
             Colors.amber[700]!,
           ),
           const SizedBox(height: 8),
           _breakdownCard(
-            '${DashboardViewModel.tripLimit.inMinutes} minutes or more',
+            '${widget.session.allowedTripMinutes} minutes or more',
             late,
             trips.length,
             Colors.red,
@@ -263,6 +268,11 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
           _infoRow(
             Icons.access_time,
             '${_formatTime(session.startAt)} - ${_formatTime(session.endAt)}',
+          ),
+          const SizedBox(height: 8),
+          _infoRow(
+            Icons.timer_outlined,
+            'Allowed trip duration: ${session.allowedTripMinutes} minutes',
           ),
         ],
       ),
@@ -329,7 +339,11 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
 
   Widget _tripCard(TripModel trip) {
     final duration = _duration(trip);
-    final overdue = duration >= DashboardViewModel.tripLimit;
+    final overdue = duration >= Duration(minutes: trip.allowedTripMinutes);
+    final timedOut = trip.timedOutAt != null;
+    final status = timedOut
+        ? (trip.returnedAt == null ? 'Timed out' : 'Returned after timeout')
+        : (overdue ? 'Overdue' : 'Normal');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -358,7 +372,7 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  overdue ? 'Overdue' : 'Normal',
+                  status,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -396,7 +410,15 @@ class _SessionSummaryDetailViewState extends State<SessionSummaryDetailView> {
           const SizedBox(height: 6),
           _infoRow(
             Icons.login,
-            'Returned: ${trip.returnedAt == null ? '-' : _formatTime(trip.returnedAt!)}',
+            '${trip.returnedAt != null
+                ? 'Returned'
+                : timedOut
+                ? 'Timed out'
+                : 'Returned'}: ${trip.returnedAt != null
+                ? _formatTime(trip.returnedAt!)
+                : trip.timedOutAt == null
+                ? '-'
+                : _formatTime(trip.timedOutAt!)}',
           ),
           const SizedBox(height: 6),
           _infoRow(

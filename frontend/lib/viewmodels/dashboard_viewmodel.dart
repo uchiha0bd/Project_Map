@@ -6,31 +6,56 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/hall_model.dart';
 import '../models/trip_model.dart';
 
-enum StartTripResult { started, queued, invalidMatric, duplicate }
+enum StartTripResult {
+  started,
+  queued,
+  invalidMatric,
+  invalidGender,
+  duplicate,
+}
 
 /// Holds the live state of every exam hall and trip.
-/// Synced live with Cloud Firestore and cached locally on the phone.
+/// Synced live with Cloud Firestore.
 class DashboardViewModel extends ChangeNotifier {
-  static const Duration tripLimit = Duration(minutes: 6);
-  static const Duration maxTripCeiling = Duration(minutes: 30);
+  static const Duration gracePeriod = Duration(minutes: 3);
+
+  static const int maleCapacity = 2;
+  static const int femaleCapacity = 2;
 
   static final RegExp _matricPattern = RegExp(r'^[A-Z]\d{2}[A-Z]{2}\d{4}$');
 
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore? _firestore;
+  final bool _enableFirestoreSync;
 
   List<HallModel> _halls = [];
   List<TripModel> _trips = [];
 
   StreamSubscription<QuerySnapshot>? _hallsSubscription;
   StreamSubscription<QuerySnapshot>? _tripsSubscription;
+
   Timer? _ticker;
   DateTime _now = DateTime.now();
 
-  DashboardViewModel({bool seedDemoData = false}) {
-    _initFirestoreListeners();
+  // Prevents repeated timeout writes while Firestore updates arrive.
+  final Set<String> _timeoutWritesInProgress = {};
+
+  DashboardViewModel({
+    bool seedDemoData = false,
+    bool enableFirestoreSync = true,
+    FirebaseFirestore? firestore,
+  }) : _enableFirestoreSync = enableFirestoreSync,
+       _firestore = enableFirestoreSync
+           ? firestore ?? FirebaseFirestore.instance
+           : null {
+    if (_enableFirestoreSync) {
+      _initFirestoreListeners();
+    }
 
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       _now = DateTime.now();
+
+      _reconcileExpiredTrips();
+
       if (_trips.any((t) => t.status == TripStatus.active)) {
         notifyListeners();
       }
@@ -48,8 +73,11 @@ class DashboardViewModel extends ChangeNotifier {
   // ---------- Firestore Synchronization ----------
 
   void _initFirestoreListeners() {
+    final firestore = _firestore;
+    if (firestore == null) return;
+
     try {
-      _hallsSubscription = _firestore
+      _hallsSubscription = firestore
           .collection('halls')
           .snapshots()
           .listen(
@@ -71,7 +99,7 @@ class DashboardViewModel extends ChangeNotifier {
             },
           );
 
-      _tripsSubscription = _firestore
+      _tripsSubscription = firestore
           .collection('trips')
           .snapshots()
           .listen(
@@ -84,13 +112,19 @@ class DashboardViewModel extends ChangeNotifier {
                   hallId: data['hallId'] as String? ?? '',
                   sessionId: data['sessionId'] as String?,
                   matric: data['matric'] as String? ?? '',
+                  gender: data['gender'] as String? ?? '',
                   status: _parseStatus(data['status'] as String?),
                   queuedAt: _parseDate(data['queuedAt']) ?? DateTime.now(),
                   startedAt: _parseDate(data['startedAt']),
                   returnedAt: _parseDate(data['returnedAt']),
+                  timedOutAt: _parseDate(data['timedOutAt']),
+                  allowedTripMinutes:
+                      (data['allowedTripMinutes'] as num?)?.toInt() ?? 10,
                 );
               }).toList();
 
+              _now = DateTime.now();
+              _reconcileExpiredTrips();
               notifyListeners();
             },
             onError: (error) {
@@ -108,6 +142,8 @@ class DashboardViewModel extends ChangeNotifier {
         return TripStatus.queued;
       case 'returned':
         return TripStatus.returned;
+      case 'timedOut':
+        return TripStatus.timedOut;
       case 'active':
       default:
         return TripStatus.active;
@@ -121,13 +157,112 @@ class DashboardViewModel extends ChangeNotifier {
     return null;
   }
 
+  String _newLocalId() {
+    return 'local_${DateTime.now().microsecondsSinceEpoch}';
+  }
+
+  // ---------- Automatic Timeout ----------
+
+  DateTime? _timeoutDeadline(TripModel trip) {
+    final startedAt = trip.startedAt;
+    if (startedAt == null) return null;
+
+    return startedAt
+        .add(Duration(minutes: trip.allowedTripMinutes))
+        .add(gracePeriod);
+  }
+
+  void _reconcileExpiredTrips() {
+    final now = DateTime.now();
+
+    final expiredTrips = _trips.where((trip) {
+      if (trip.status != TripStatus.active) return false;
+
+      final deadline = _timeoutDeadline(trip);
+      return deadline != null && !now.isBefore(deadline);
+    }).toList();
+
+    for (final trip in expiredTrips) {
+      if (_timeoutWritesInProgress.contains(trip.id)) continue;
+
+      final deadline = _timeoutDeadline(trip)!;
+
+      _timeoutWritesInProgress.add(trip.id);
+
+      _update(
+        trip.id,
+        (current) => current.status == TripStatus.active
+            ? current.copyWith(
+                status: TripStatus.timedOut,
+                timedOutAt: deadline,
+              )
+            : current,
+      );
+
+      final firestore = _firestore;
+
+      if (firestore == null || trip.id.startsWith('local_')) {
+        _timeoutWritesInProgress.remove(trip.id);
+        continue;
+      }
+
+      _writeTimeoutIfStillActive(trip.id, deadline);
+    }
+  }
+
+  Future<void> _writeTimeoutIfStillActive(
+    String tripId,
+    DateTime deadline,
+  ) async {
+    final firestore = _firestore;
+    if (firestore == null) {
+      _timeoutWritesInProgress.remove(tripId);
+      return;
+    }
+
+    try {
+      final ref = firestore.collection('trips').doc(tripId);
+
+      await firestore.runTransaction((transaction) async {
+        final snapshot = await transaction.get(ref);
+
+        if (!snapshot.exists) return;
+
+        final data = snapshot.data();
+        if (data?['status'] != 'active') return;
+
+        transaction.update(ref, {
+          'status': 'timedOut',
+          'timedOutAt': deadline.toIso8601String(),
+        });
+      });
+    } catch (error) {
+      debugPrint('Failed to save trip timeout: $error');
+    } finally {
+      _timeoutWritesInProgress.remove(tripId);
+    }
+  }
+
   // ---------- Hall Management ----------
 
   Future<String> addHall({
     required String name,
     required int maxCapacity,
   }) async {
-    final docRef = _firestore.collection('halls').doc();
+    final firestore = _firestore;
+
+    if (firestore == null) {
+      final id = _newLocalId();
+
+      _halls.add(
+        HallModel(id: id, name: name.trim(), maxCapacity: maxCapacity),
+      );
+
+      notifyListeners();
+      return id;
+    }
+
+    final docRef = firestore.collection('halls').doc();
 
     await docRef.set({
       'id': docRef.id,
@@ -143,7 +278,10 @@ class DashboardViewModel extends ChangeNotifier {
     _halls.removeWhere((h) => h.id == hallId);
     notifyListeners();
 
-    _firestore.collection('halls').doc(hallId).delete().catchError((err) {
+    final firestore = _firestore;
+    if (firestore == null) return;
+
+    firestore.collection('halls').doc(hallId).delete().catchError((err) {
       debugPrint('Failed to delete hall from Firestore: $err');
     });
   }
@@ -172,6 +310,24 @@ class DashboardViewModel extends ChangeNotifier {
     return list;
   }
 
+  List<TripModel> timedOutTrips({String? hallId}) {
+    final list = _trips
+        .where(
+          (t) =>
+              t.status == TripStatus.timedOut &&
+              t.startedAt != null &&
+              (hallId == null || t.hallId == hallId),
+        )
+        .toList();
+
+    list.sort(
+      (a, b) =>
+          (b.startedAt ?? b.queuedAt).compareTo(a.startedAt ?? a.queuedAt),
+    );
+
+    return list;
+  }
+
   List<TripModel> queue(String hallId) {
     final list = _trips
         .where((t) => t.hallId == hallId && t.status == TripStatus.queued)
@@ -188,18 +344,75 @@ class DashboardViewModel extends ChangeNotifier {
     return hall != null && activeCount(hallId) >= hall.maxCapacity;
   }
 
-  Duration elapsed(TripModel trip) {
-    final actual = trip.elapsed(_now);
+  int activeGenderCount(String hallId, String gender) {
+    final normalized = gender.trim().toLowerCase();
+    if (normalized != 'male' && normalized != 'female') return 0;
 
-    if (trip.status == TripStatus.active && actual >= maxTripCeiling) {
-      return maxTripCeiling;
-    }
+    return activeTrips(hallId).where((trip) {
+      final tripGender = trip.gender.trim().toLowerCase();
 
-    return actual;
+      return tripGender.isEmpty ||
+          (normalized == 'male' && tripGender == 'male') ||
+          (normalized == 'female' && tripGender == 'female');
+    }).length;
   }
 
+  bool isGenderFull(String hallId, String gender) {
+    final normalized = gender.trim().toLowerCase();
+
+    if (normalized == 'male') {
+      return activeGenderCount(hallId, normalized) >= maleCapacity;
+    }
+
+    if (normalized == 'female') {
+      return activeGenderCount(hallId, normalized) >= femaleCapacity;
+    }
+
+    return true;
+  }
+
+  bool requiresQueue(String hallId, String gender) {
+    return isFull(hallId) || isGenderFull(hallId, gender);
+  }
+
+  bool canApproveQueuedTrip(String hallId, String tripId) {
+    final waiting = queue(hallId);
+    final index = waiting.indexWhere((trip) => trip.id == tripId);
+
+    if (index == -1) return false;
+
+    final trip = waiting[index];
+    final gender = trip.gender.trim().toLowerCase();
+
+    if (gender != 'male' && gender != 'female') return false;
+    if (isFull(hallId) || isGenderFull(hallId, gender)) return false;
+
+    return !waiting
+        .take(index)
+        .any((earlier) => earlier.gender.trim().toLowerCase() == gender);
+  }
+
+  Duration elapsed(TripModel trip) => trip.elapsed(_now);
+
   bool isOverdue(TripModel trip) {
-    return trip.status == TripStatus.active && trip.elapsed(_now) >= tripLimit;
+    return trip.status == TripStatus.active &&
+        elapsed(trip) >= Duration(minutes: trip.allowedTripMinutes);
+  }
+
+  bool isInGracePeriod(TripModel trip) {
+    if (trip.status != TripStatus.active || !isOverdue(trip)) {
+      return false;
+    }
+
+    return elapsed(trip) <
+        Duration(minutes: trip.allowedTripMinutes) + gracePeriod;
+  }
+
+  Duration graceRemaining(TripModel trip) {
+    final total = Duration(minutes: trip.allowedTripMinutes) + gracePeriod;
+    final remaining = total - elapsed(trip);
+
+    return remaining.isNegative ? Duration.zero : remaining;
   }
 
   int overdueCount(String hallId) =>
@@ -217,7 +430,12 @@ class DashboardViewModel extends ChangeNotifier {
     final matric = normalizeMatric(rawMatric);
 
     final list = _trips
-        .where((t) => t.matric == matric && t.status == TripStatus.returned)
+        .where(
+          (t) =>
+              t.matric == matric &&
+              (t.status == TripStatus.returned ||
+                  t.status == TripStatus.timedOut),
+        )
         .toList();
 
     list.sort(
@@ -228,11 +446,13 @@ class DashboardViewModel extends ChangeNotifier {
     return list;
   }
 
+  /// Finished trips, including automatic timeouts.
   List<TripModel> returnedTrips({String? hallId}) {
     final list = _trips
         .where(
           (t) =>
-              t.status == TripStatus.returned &&
+              (t.status == TripStatus.returned ||
+                  t.status == TripStatus.timedOut) &&
               t.startedAt != null &&
               (hallId == null || t.hallId == hallId),
         )
@@ -246,14 +466,18 @@ class DashboardViewModel extends ChangeNotifier {
     return list;
   }
 
-  bool wasOverdue(TripModel trip) => trip.elapsed(_now) >= tripLimit;
+  bool wasOverdue(TripModel trip) {
+    return trip.elapsed(_now) >= Duration(minutes: trip.allowedTripMinutes);
+  }
 
   // ---------- Commands ----------
 
   StartTripResult startTrip(
     String hallId,
     String rawMatric, {
+    required String gender,
     String? sessionId,
+    int allowedTripMinutes = 10,
   }) {
     final matric = normalizeMatric(rawMatric);
 
@@ -261,52 +485,89 @@ class DashboardViewModel extends ChangeNotifier {
       return StartTripResult.invalidMatric;
     }
 
+    final normalizedGender = gender.trim().toLowerCase();
+
+    if (normalizedGender != 'male' && normalizedGender != 'female') {
+      return StartTripResult.invalidGender;
+    }
+
+    // A timed-out student must be physically confirmed as returned
+    // before another trip can be started.
     final alreadyOut = _trips.any(
-      (t) => t.matric == matric && t.status != TripStatus.returned,
+      (t) =>
+          t.matric == matric &&
+          (t.status == TripStatus.queued ||
+              t.status == TripStatus.active ||
+              t.status == TripStatus.timedOut),
     );
 
     if (alreadyOut) return StartTripResult.duplicate;
 
+    if (allowedTripMinutes <= 0) {
+      return StartTripResult.invalidMatric;
+    }
+
     final now = DateTime.now();
     _now = now;
 
-    final full = isFull(hallId);
+    final full = requiresQueue(hallId, normalizedGender);
     final status = full ? TripStatus.queued : TripStatus.active;
 
-    final tempDocRef = _firestore.collection('trips').doc();
+    final firestore = _firestore;
+    final docRef = firestore?.collection('trips').doc();
+    final tripId = docRef?.id ?? _newLocalId();
 
     final newTrip = TripModel(
-      id: tempDocRef.id,
+      id: tripId,
       hallId: hallId,
       sessionId: sessionId,
       matric: matric,
+      gender: normalizedGender,
       status: status,
       queuedAt: now,
       startedAt: full ? null : now,
+      allowedTripMinutes: allowedTripMinutes,
     );
 
     _trips.add(newTrip);
     notifyListeners();
 
-    final tripData = {
-      'id': tempDocRef.id,
-      'hallId': hallId,
-      'sessionId': sessionId,
-      'matric': matric,
-      'status': full ? 'queued' : 'active',
-      'queuedAt': now.toIso8601String(),
-      'startedAt': full ? null : now.toIso8601String(),
-      'returnedAt': null,
-    };
+    if (docRef != null) {
+      final tripData = {
+        'id': tripId,
+        'hallId': hallId,
+        'sessionId': sessionId,
+        'matric': matric,
+        'gender': normalizedGender,
+        'status': full ? 'queued' : 'active',
+        'queuedAt': now.toIso8601String(),
+        'startedAt': full ? null : now.toIso8601String(),
+        'returnedAt': null,
+        'timedOutAt': null,
+        'allowedTripMinutes': allowedTripMinutes,
+      };
 
-    tempDocRef.set(tripData).catchError((err) {
-      debugPrint('Failed to save trip to Firestore: $err');
-    });
+      docRef.set(tripData).catchError((err) {
+        debugPrint('Failed to save trip to Firestore: $err');
+      });
+    }
 
     return full ? StartTripResult.queued : StartTripResult.started;
   }
 
-  void returnTrip(String tripId) {
+  /// Records a confirmed physical return.
+  /// If the trip previously timed out, timedOutAt is preserved.
+  Future<void> returnTrip(String tripId) async {
+    final tripIndex = _trips.indexWhere((t) => t.id == tripId);
+    if (tripIndex == -1) return;
+
+    final current = _trips[tripIndex];
+
+    if (current.status != TripStatus.active &&
+        current.status != TripStatus.timedOut) {
+      return;
+    }
+
     final now = DateTime.now();
     _now = now;
 
@@ -315,37 +576,54 @@ class DashboardViewModel extends ChangeNotifier {
       (t) => t.copyWith(status: TripStatus.returned, returnedAt: now),
     );
 
-    _firestore
-        .collection('trips')
-        .doc(tripId)
-        .update({'status': 'returned', 'returnedAt': now.toIso8601String()})
-        .catchError((err) {
-          debugPrint('Failed to update returned trip in Firestore: $err');
+    final firestore = _firestore;
+    if (firestore == null || tripId.startsWith('local_')) return;
+
+    try {
+      final ref = firestore.collection('trips').doc(tripId);
+
+      await firestore.runTransaction((transaction) async {
+        final snapshot = await transaction.get(ref);
+
+        if (!snapshot.exists) return;
+
+        final status = snapshot.data()?['status'];
+
+        if (status != 'active' && status != 'timedOut') return;
+
+        transaction.update(ref, {
+          'status': 'returned',
+          'returnedAt': now.toIso8601String(),
         });
+      });
+    } catch (error) {
+      debugPrint('Failed to update returned trip in Firestore: $error');
+    }
   }
 
-  bool approveNext(String hallId) {
-    final waiting = queue(hallId);
+  bool approveQueuedTrip(String hallId, String tripId) {
+    if (!canApproveQueuedTrip(hallId, tripId)) return false;
 
-    if (waiting.isEmpty || isFull(hallId)) return false;
-
+    final nextTrip = queue(hallId).firstWhere((trip) => trip.id == tripId);
     final now = DateTime.now();
     _now = now;
-
-    final nextTrip = waiting.first;
 
     _update(
       nextTrip.id,
       (t) => t.copyWith(status: TripStatus.active, startedAt: now),
     );
 
-    _firestore
-        .collection('trips')
-        .doc(nextTrip.id)
-        .update({'status': 'active', 'startedAt': now.toIso8601String()})
-        .catchError((err) {
-          debugPrint('Failed to approve queued trip in Firestore: $err');
-        });
+    final firestore = _firestore;
+
+    if (firestore != null) {
+      firestore
+          .collection('trips')
+          .doc(nextTrip.id)
+          .update({'status': 'active', 'startedAt': now.toIso8601String()})
+          .catchError((err) {
+            debugPrint('Failed to approve queued trip in Firestore: $err');
+          });
+    }
 
     return true;
   }
@@ -355,7 +633,10 @@ class DashboardViewModel extends ChangeNotifier {
 
     notifyListeners();
 
-    _firestore.collection('trips').doc(tripId).delete().catchError((err) {
+    final firestore = _firestore;
+    if (firestore == null) return;
+
+    firestore.collection('trips').doc(tripId).delete().catchError((err) {
       debugPrint('Failed to delete queued trip from Firestore: $err');
     });
   }
@@ -369,6 +650,7 @@ class DashboardViewModel extends ChangeNotifier {
   static String formatDuration(Duration d) {
     final m = d.inMinutes.toString().padLeft(2, '0');
     final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+
     return '$m:$s';
   }
 

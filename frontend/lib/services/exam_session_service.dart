@@ -8,7 +8,6 @@ class ExamSessionService {
   CollectionReference<Map<String, dynamic>> get _sessions =>
       _firestore.collection('exam_sessions');
 
-  /// Watches exam sessions created by a particular Chief Supervisor.
   Stream<List<ExamSessionModel>> watchChiefSessions(String chiefUid) {
     return _sessions
         .where('chiefUid', isEqualTo: chiefUid)
@@ -22,7 +21,6 @@ class ExamSessionService {
         );
   }
 
-  /// Watches exam sessions assigned to a particular invigilator.
   Stream<List<ExamSessionModel>> watchInvigilatorSessions(
     String invigilatorUid,
   ) {
@@ -38,9 +36,6 @@ class ExamSessionService {
         );
   }
 
-  /// Creates an exam session and assigns its invigilators.
-  ///
-  /// The Chief UID is supplied from the authenticated account.
   Future<String> createSession({
     required String chiefUid,
     required String hallId,
@@ -48,6 +43,7 @@ class ExamSessionService {
     required List<String> invigilatorUids,
     required DateTime startAt,
     required DateTime endAt,
+    required int allowedTripMinutes,
   }) async {
     if (chiefUid.trim().isEmpty) {
       throw Exception('Chief account is required.');
@@ -69,10 +65,12 @@ class ExamSessionService {
       throw Exception('Exam end time must be after start time.');
     }
 
+    if (allowedTripMinutes <= 0) {
+      throw Exception('Allowed trip duration must be at least 1 minute.');
+    }
+
     final assignedUids = invigilatorUids.toSet().toList();
 
-    // Only query sessions created by this Chief.
-    // This is compatible with the current Firestore read rules.
     final existingSessions = await _sessions
         .where('chiefUid', isEqualTo: chiefUid)
         .get();
@@ -110,6 +108,7 @@ class ExamSessionService {
       invigilatorUids: assignedUids,
       startAt: startAt,
       endAt: endAt,
+      allowedTripMinutes: allowedTripMinutes,
     );
 
     await sessionRef.set(session.toMap());

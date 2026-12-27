@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../viewmodels/dashboard_viewmodel.dart';
 
 String _clock(DateTime t) =>
@@ -12,7 +13,9 @@ void showHistorySheet(BuildContext context, String rawMatric) {
 
   if (!DashboardViewModel.isValidMatric(matric)) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Enter a valid matric number first (e.g. B23CS1099)')),
+      const SnackBar(
+        content: Text('Enter a valid matric number first (e.g. B23CS1099)'),
+      ),
     );
     return;
   }
@@ -31,9 +34,15 @@ void showHistorySheet(BuildContext context, String rawMatric) {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('History · $matric', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(
+            'History · $matric',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 4),
-          Text('${history.length} previous trip(s)', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          Text(
+            '${history.length} previous trip(s)',
+            style: const TextStyle(color: Colors.grey, fontSize: 12),
+          ),
           const SizedBox(height: 12),
           if (history.isEmpty)
             const Padding(
@@ -42,16 +51,28 @@ void showHistorySheet(BuildContext context, String rawMatric) {
             )
           else
             ...history.map((t) {
-              final overdue = t.elapsed(DateTime.now()) > DashboardViewModel.tripLimit;
+              final duration = t.elapsed(DateTime.now());
+              final overdue =
+                  t.timedOutAt != null ||
+                  duration >= Duration(minutes: t.allowedTripMinutes);
+              final endAt = t.returnedAt ?? t.timedOutAt;
               return ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(overdue ? Icons.warning_amber : Icons.check_circle_outline,
-                    color: overdue ? Colors.red : Colors.green),
-                title: Text('${_clock(t.startedAt!)} – ${_clock(t.returnedAt!)}'),
+                leading: Icon(
+                  overdue ? Icons.warning_amber : Icons.check_circle_outline,
+                  color: overdue ? Colors.red : Colors.green,
+                ),
+                title: Text(
+                  '${_clock(t.startedAt!)} – ${endAt == null ? '—' : _clock(endAt)}'
+                  '${t.timedOutAt != null ? (t.returnedAt == null ? ' · Timed out' : ' · Returned after timeout') : ''}',
+                ),
                 trailing: Text(
-                  DashboardViewModel.formatDuration(t.elapsed(DateTime.now())),
-                  style: TextStyle(fontWeight: FontWeight.bold, color: overdue ? Colors.red : Colors.green[800]),
+                  DashboardViewModel.formatDuration(duration),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: overdue ? Colors.red : Colors.green[800],
+                  ),
                 ),
               );
             }),
