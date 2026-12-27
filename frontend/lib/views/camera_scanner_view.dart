@@ -75,11 +75,17 @@ class _CameraScannerViewState extends State<CameraScannerView> {
             onDetect: _onDetect,
           ),
 
-          // Visual Viewfinder Overlay
-          Center(
+          // Viewfinder and manual fallback: stacked in portrait,
+          // side by side in landscape so they never overlap.
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth > box.maxHeight;
+                final side = (box.maxHeight - 32).clamp(0.0, 250.0).toDouble();
+                final frame = Center(
             child: Container(
-              width: 250,
-              height: 250,
+              width: side,
+              height: side,
               decoration: BoxDecoration(
                 border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
                 borderRadius: BorderRadius.circular(16),
@@ -149,14 +155,9 @@ class _CameraScannerViewState extends State<CameraScannerView> {
                 ],
               ),
             ),
-          ),
-
-          // Helper Subtitle & Manual Fallback Button
-          Positioned(
-            bottom: 40,
-            left: 24,
-            right: 24,
-            child: Column(
+          );
+                final controls = Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
                   'Align student matric QR or barcode within the frame',
@@ -181,6 +182,35 @@ class _CameraScannerViewState extends State<CameraScannerView> {
                   ),
                 ),
               ],
+            );
+
+                if (wide) {
+                  return Row(
+                    children: [
+                      Expanded(child: frame),
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(24),
+                            child: controls,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Stack(
+                  children: [
+                    frame,
+                    Positioned(
+                      bottom: 40,
+                      left: 24,
+                      right: 24,
+                      child: controls,
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

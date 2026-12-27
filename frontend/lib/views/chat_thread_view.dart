@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/layout.dart';
 import 'package:provider/provider.dart';
 
 import '../models/chat_models.dart';
@@ -126,9 +127,13 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             ..sort((a, b) => dash.elapsed(b).compareTo(dash.elapsed(a))))
         : <TripModel>[];
 
+    final short = isShortScreen(context);
+    final showOverdue = isChief && overdueTrips.isNotEmpty;
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
+        toolbarHeight: short ? 48 : null,
         backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: _ink),
@@ -193,10 +198,14 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                       const _CenteredNote('No messages yet. Say hello.')
                     else
                       ..._buildMessageItems(messages, me.uid, thread),
+                    // On short screens the alerts scroll with the messages.
+                    if (short && showOverdue)
+                      _overduePanel(
+                          thread, overdueTrips, messages, dash, hallName),
                   ],
                 ),
               ),
-              if (isChief && overdueTrips.isNotEmpty)
+              if (!short && showOverdue)
                 _overduePanel(thread, overdueTrips, messages, dash, hallName),
               _composer(thread),
             ],
@@ -389,7 +398,9 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.4,
+        maxHeight: isShortScreen(context)
+            ? double.infinity
+            : MediaQuery.of(context).size.height * 0.4,
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -495,7 +506,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               child: TextField(
                 controller: _controller,
                 minLines: 1,
-                maxLines: 4,
+                maxLines: isShortScreen(context) ? 2 : 4,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   hintText: 'Type a message...',

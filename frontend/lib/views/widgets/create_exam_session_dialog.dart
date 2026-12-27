@@ -271,6 +271,7 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
     return PopScope(
       canPop: _allowDismiss || (!hallAlreadyCreated && !isBusy),
       child: AlertDialog(
+        scrollable: true,
         title: const Text(
           'Add Hall & Exam Session',
           style: TextStyle(fontWeight: FontWeight.bold),

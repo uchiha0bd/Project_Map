@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/layout.dart';
 import 'package:provider/provider.dart';
 
 import '../models/user_model.dart';
@@ -81,6 +82,8 @@ class _MainShellState extends State<MainShell> {
 
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
+    final useRail = isShortScreen(context);
+
     Widget chatIcon(IconData icon) {
       return Badge(
         isLabelVisible: unread > 0,
@@ -104,7 +107,48 @@ class _MainShellState extends State<MainShell> {
         });
       },
       child: Scaffold(
-        body: IndexedStack(
+        body: Row(
+          children: [
+            // Short screens get a side rail so pages keep their full height.
+            if (useRail && !keyboardOpen) ...[
+              NavigationRail(
+                selectedIndex: _selectedNavigationIndex,
+                onDestinationSelected: _onDestinationSelected,
+                labelType: NavigationRailLabelType.all,
+                backgroundColor: Colors.white,
+                indicatorColor: const Color(0xFFE5E7EB),
+                destinations: [
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.timer_outlined),
+                    selectedIcon: Icon(Icons.timer),
+                    label: Text('Track'),
+                  ),
+                  const NavigationRailDestination(
+                    icon: Icon(Icons.history),
+                    label: Text('History'),
+                  ),
+                  if (_isChief)
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.bar_chart_outlined),
+                      selectedIcon: Icon(Icons.bar_chart),
+                      label: Text('Summary'),
+                    ),
+                  NavigationRailDestination(
+                    icon: chatIcon(Icons.chat_bubble_outline),
+                    selectedIcon: chatIcon(Icons.chat_bubble),
+                    label: const Text('Chat'),
+                  ),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            // The key keeps page state when the rail appears or disappears.
+            Expanded(
+              key: const ValueKey('shell-body'),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: useRail && !keyboardOpen,
+                child: IndexedStack(
           index: _index,
           children: [
             _isChief
@@ -120,9 +164,13 @@ class _MainShellState extends State<MainShell> {
             _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
           ],
         ),
+              ),
+            ),
+          ],
+        ),
 
         // Hide the navigation bar while the keyboard is open.
-        bottomNavigationBar: keyboardOpen
+        bottomNavigationBar: keyboardOpen || useRail
             ? null
             : NavigationBar(
                 selectedIndex: _selectedNavigationIndex,

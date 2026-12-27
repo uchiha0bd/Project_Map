@@ -1115,6 +1115,7 @@ class _OverdueAlertDialogState extends State<_OverdueAlertDialog> {
     final remaining = widget.dashboard.graceRemaining(widget.trip);
 
     return AlertDialog(
+        scrollable: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       icon: const Icon(
         Icons.warning_amber_rounded,

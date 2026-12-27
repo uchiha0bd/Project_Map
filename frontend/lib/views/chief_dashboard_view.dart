@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/layout.dart';
 import 'package:provider/provider.dart';
 
 import '../models/exam_session_model.dart';
@@ -141,7 +142,9 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      // Hidden on short screens: it covers content, and the same action
+      // is available in the list and the app bar.
+      floatingActionButton: isShortScreen(context) ? null : FloatingActionButton.extended(
         onPressed: sessionVM.isCreating
             ? null
             : () => _showCreateHallAndSessionDialog(context),
@@ -552,7 +555,8 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.7,
+                maxHeight: MediaQuery.of(context).size.height *
+                    (isShortScreen(context) ? 0.85 : 0.7),
               ),
               child: ListView(
                 shrinkWrap: true,

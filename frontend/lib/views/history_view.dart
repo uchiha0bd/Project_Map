@@ -73,8 +73,12 @@ class _HistoryViewState extends State<HistoryView> {
             ? 'CHIEF SUPERVISOR / HISTORY'
             : 'EXAM SESSION / HISTORY',
       ),
-      body: Column(
-        children: [
+      // Header and list share one scroll view, so the header can scroll away.
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
@@ -129,9 +133,13 @@ class _HistoryViewState extends State<HistoryView> {
               ),
             ),
           ),
-          Expanded(
-            child: trips.isEmpty
-                ? Center(
+              ],
+            ),
+          ),
+          if (trips.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
@@ -141,14 +149,17 @@ class _HistoryViewState extends State<HistoryView> {
                         style: const TextStyle(color: Colors.grey),
                       ),
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    itemCount: trips.length,
-                    itemBuilder: (context, i) =>
-                        _tripCard(context, dash, trips[i]),
                   ),
-          ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              sliver: SliverList.builder(
+                itemCount: trips.length,
+                itemBuilder: (context, i) =>
+                    _tripCard(context, dash, trips[i]),
+              ),
+            ),
         ],
       ),
     );
