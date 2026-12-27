@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../utils/layout.dart';
 
 class CameraScannerView extends StatefulWidget {
   const CameraScannerView({super.key});
@@ -75,112 +79,146 @@ class _CameraScannerViewState extends State<CameraScannerView> {
             onDetect: _onDetect,
           ),
 
-          // Visual Viewfinder Overlay
-          Center(
-            child: Container(
-              width: 250,
-              height: 250,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                children: [
-                  // Top-Left Corner
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          top: BorderSide(color: Colors.white, width: 4),
-                          left: BorderSide(color: Colors.white, width: 4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Top-Right Corner
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          top: BorderSide(color: Colors.white, width: 4),
-                          right: BorderSide(color: Colors.white, width: 4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Bottom-Left Corner
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Colors.white, width: 4),
-                          left: BorderSide(color: Colors.white, width: 4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Bottom-Right Corner
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: Colors.white, width: 4),
-                          right: BorderSide(color: Colors.white, width: 4),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          // Viewfinder and controls. In landscape the controls sit on the
+          // right so they do not cover the frame.
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final short = isShortScreen(context);
+                final frameSize = math.min(250.0, constraints.maxHeight - 32);
 
-          // Helper Subtitle & Manual Fallback Button
-          Positioned(
-            bottom: 40,
-            left: 24,
-            right: 24,
-            child: Column(
-              children: [
-                const Text(
-                  'Align student matric QR or barcode within the frame',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Colors.white54),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      backgroundColor: Colors.black.withValues(alpha: 0.4),
+                final viewfinder = Center(
+                  child: Container(
+                    width: frameSize,
+                    height: frameSize,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Text(
-                      'Enter Matric Manually',
-                      style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                    child: Stack(
+                      children: [
+                        // Top-Left Corner
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                top: BorderSide(color: Colors.white, width: 4),
+                                left: BorderSide(color: Colors.white, width: 4),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Top-Right Corner
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                top: BorderSide(color: Colors.white, width: 4),
+                                right: BorderSide(color: Colors.white, width: 4),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Bottom-Left Corner
+                        Positioned(
+                          bottom: 0,
+                          left: 0,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(color: Colors.white, width: 4),
+                                left: BorderSide(color: Colors.white, width: 4),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Bottom-Right Corner
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(color: Colors.white, width: 4),
+                                right: BorderSide(color: Colors.white, width: 4),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                );
+
+                final controls = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Align student matric QR or barcode within the frame',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Colors.white54),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          backgroundColor: Colors.black.withValues(alpha: 0.4),
+                        ),
+                        child: const Text(
+                          'Enter Matric Manually',
+                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+
+                if (short) {
+                  return Row(
+                    children: [
+                      Expanded(child: viewfinder),
+                      SizedBox(
+                        width: 260,
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(16),
+                            child: controls,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+
+                return Stack(
+                  children: [
+                    viewfinder,
+                    Positioned(
+                      bottom: 40,
+                      left: 24,
+                      right: 24,
+                      child: controls,
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ],

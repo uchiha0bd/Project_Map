@@ -1,0 +1,1402 @@
+diff --git a/frontend/lib/utils/layout.dart b/frontend/lib/utils/layout.dart
+new file mode 100644
+index 0000000..ce03af9
+--- /dev/null
++++ b/frontend/lib/utils/layout.dart
+@@ -0,0 +1,6 @@
++import 'package:flutter/widgets.dart';
++
++/// True when there is little vertical room, e.g. a phone held in landscape.
++/// Tablets and desktop windows are taller, so they keep the regular layout.
++bool isShortScreen(BuildContext context) =>
++    MediaQuery.sizeOf(context).height < 500;
+diff --git a/frontend/lib/views/camera_scanner_view.dart b/frontend/lib/views/camera_scanner_view.dart
+index 1b8f4dd..ea095e8 100644
+--- a/frontend/lib/views/camera_scanner_view.dart
++++ b/frontend/lib/views/camera_scanner_view.dart
+@@ -1,6 +1,10 @@
++import 'dart:math' as math;
++
+ import 'package:flutter/material.dart';
+ import 'package:mobile_scanner/mobile_scanner.dart';
+ 
++import '../utils/layout.dart';
++
+ class CameraScannerView extends StatefulWidget {
+   const CameraScannerView({super.key});
+ 
+@@ -75,112 +79,146 @@ class _CameraScannerViewState extends State<CameraScannerView> {
+             onDetect: _onDetect,
+           ),
+ 
+-          // Visual Viewfinder Overlay
+-          Center(
+-            child: Container(
+-              width: 250,
+-              height: 250,
+-              decoration: BoxDecoration(
+-                border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
+-                borderRadius: BorderRadius.circular(16),
+-              ),
+-              child: Stack(
+-                children: [
+-                  // Top-Left Corner
+-                  Positioned(
+-                    top: 0,
+-                    left: 0,
+-                    child: Container(
+-                      width: 28,
+-                      height: 28,
+-                      decoration: const BoxDecoration(
+-                        border: Border(
+-                          top: BorderSide(color: Colors.white, width: 4),
+-                          left: BorderSide(color: Colors.white, width: 4),
+-                        ),
+-                      ),
++          // Viewfinder and controls. In landscape the controls sit on the
++          // right so they do not cover the frame.
++          SafeArea(
++            child: LayoutBuilder(
++              builder: (context, constraints) {
++                final short = isShortScreen(context);
++                final frameSize = math.min(250.0, constraints.maxHeight - 32);
++
++                final viewfinder = Center(
++                  child: Container(
++                    width: frameSize,
++                    height: frameSize,
++                    decoration: BoxDecoration(
++                      border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
++                      borderRadius: BorderRadius.circular(16),
+                     ),
+-                  ),
+-                  // Top-Right Corner
+-                  Positioned(
+-                    top: 0,
+-                    right: 0,
+-                    child: Container(
+-                      width: 28,
+-                      height: 28,
+-                      decoration: const BoxDecoration(
+-                        border: Border(
+-                          top: BorderSide(color: Colors.white, width: 4),
+-                          right: BorderSide(color: Colors.white, width: 4),
++                    child: Stack(
++                      children: [
++                        // Top-Left Corner
++                        Positioned(
++                          top: 0,
++                          left: 0,
++                          child: Container(
++                            width: 28,
++                            height: 28,
++                            decoration: const BoxDecoration(
++                              border: Border(
++                                top: BorderSide(color: Colors.white, width: 4),
++                                left: BorderSide(color: Colors.white, width: 4),
++                              ),
++                            ),
++                          ),
+                         ),
+-                      ),
++                        // Top-Right Corner
++                        Positioned(
++                          top: 0,
++                          right: 0,
++                          child: Container(
++                            width: 28,
++                            height: 28,
++                            decoration: const BoxDecoration(
++                              border: Border(
++                                top: BorderSide(color: Colors.white, width: 4),
++                                right: BorderSide(color: Colors.white, width: 4),
++                              ),
++                            ),
++                          ),
++                        ),
++                        // Bottom-Left Corner
++                        Positioned(
++                          bottom: 0,
++                          left: 0,
++                          child: Container(
++                            width: 28,
++                            height: 28,
++                            decoration: const BoxDecoration(
++                              border: Border(
++                                bottom: BorderSide(color: Colors.white, width: 4),
++                                left: BorderSide(color: Colors.white, width: 4),
++                              ),
++                            ),
++                          ),
++                        ),
++                        // Bottom-Right Corner
++                        Positioned(
++                          bottom: 0,
++                          right: 0,
++                          child: Container(
++                            width: 28,
++                            height: 28,
++                            decoration: const BoxDecoration(
++                              border: Border(
++                                bottom: BorderSide(color: Colors.white, width: 4),
++                                right: BorderSide(color: Colors.white, width: 4),
++                              ),
++                            ),
++                          ),
++                        ),
++                      ],
+                     ),
+                   ),
+-                  // Bottom-Left Corner
+-                  Positioned(
+-                    bottom: 0,
+-                    left: 0,
+-                    child: Container(
+-                      width: 28,
+-                      height: 28,
+-                      decoration: const BoxDecoration(
+-                        border: Border(
+-                          bottom: BorderSide(color: Colors.white, width: 4),
+-                          left: BorderSide(color: Colors.white, width: 4),
++                );
++
++                final controls = Column(
++                  mainAxisSize: MainAxisSize.min,
++                  children: [
++                    const Text(
++                      'Align student matric QR or barcode within the frame',
++                      textAlign: TextAlign.center,
++                      style: TextStyle(color: Colors.white70, fontSize: 13),
++                    ),
++                    const SizedBox(height: 24),
++                    SizedBox(
++                      width: double.infinity,
++                      height: 48,
++                      child: OutlinedButton(
++                        onPressed: () => Navigator.pop(context),
++                        style: OutlinedButton.styleFrom(
++                          side: const BorderSide(color: Colors.white54),
++                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
++                          backgroundColor: Colors.black.withValues(alpha: 0.4),
++                        ),
++                        child: const Text(
++                          'Enter Matric Manually',
++                          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                         ),
+                       ),
+                     ),
+-                  ),
+-                  // Bottom-Right Corner
+-                  Positioned(
+-                    bottom: 0,
+-                    right: 0,
+-                    child: Container(
+-                      width: 28,
+-                      height: 28,
+-                      decoration: const BoxDecoration(
+-                        border: Border(
+-                          bottom: BorderSide(color: Colors.white, width: 4),
+-                          right: BorderSide(color: Colors.white, width: 4),
++                  ],
++                );
++
++                if (short) {
++                  return Row(
++                    children: [
++                      Expanded(child: viewfinder),
++                      SizedBox(
++                        width: 260,
++                        child: Center(
++                          child: SingleChildScrollView(
++                            padding: const EdgeInsets.all(16),
++                            child: controls,
++                          ),
+                         ),
+                       ),
+-                    ),
+-                  ),
+-                ],
+-              ),
+-            ),
+-          ),
++                    ],
++                  );
++                }
+ 
+-          // Helper Subtitle & Manual Fallback Button
+-          Positioned(
+-            bottom: 40,
+-            left: 24,
+-            right: 24,
+-            child: Column(
+-              children: [
+-                const Text(
+-                  'Align student matric QR or barcode within the frame',
+-                  textAlign: TextAlign.center,
+-                  style: TextStyle(color: Colors.white70, fontSize: 13),
+-                ),
+-                const SizedBox(height: 24),
+-                SizedBox(
+-                  width: double.infinity,
+-                  height: 48,
+-                  child: OutlinedButton(
+-                    onPressed: () => Navigator.pop(context),
+-                    style: OutlinedButton.styleFrom(
+-                      side: const BorderSide(color: Colors.white54),
+-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+-                      backgroundColor: Colors.black.withValues(alpha: 0.4),
++                return Stack(
++                  children: [
++                    viewfinder,
++                    Positioned(
++                      bottom: 40,
++                      left: 24,
++                      right: 24,
++                      child: controls,
+                     ),
+-                    child: const Text(
+-                      'Enter Matric Manually',
+-                      style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+-                    ),
+-                  ),
+-                ),
+-              ],
++                  ],
++                );
++              },
+             ),
+           ),
+         ],
+diff --git a/frontend/lib/views/chat_thread_view.dart b/frontend/lib/views/chat_thread_view.dart
+index 992f0c2..78f9eb1 100644
+--- a/frontend/lib/views/chat_thread_view.dart
++++ b/frontend/lib/views/chat_thread_view.dart
+@@ -4,6 +4,7 @@ import '../models/chat_models.dart';
+ import '../models/hall_model.dart';
+ import '../models/trip_model.dart';
+ import '../utils/chat_time.dart';
++import '../utils/layout.dart';
+ import '../viewmodels/auth_viewmodel.dart';
+ import '../viewmodels/chat_viewmodel.dart';
+ import '../viewmodels/dashboard_viewmodel.dart';
+@@ -151,33 +152,57 @@ class _ChatThreadViewState extends State<ChatThreadView> {
+             _scrollToEnd();
+           }
+ 
+-          return Column(
+-            children: [
+-              Expanded(
+-                child: ListView(
+-                  controller: _scroll,
+-                  padding: const EdgeInsets.all(16),
+-                  children: [
+-                    _sessionCard(dash, hall, hallName),
+-                    const SizedBox(height: 12),
+-                    if (snapshot.hasError)
+-                      const _CenteredNote('Could not load messages. Check your connection.')
+-                    else if (snapshot.connectionState == ConnectionState.waiting && messages.isEmpty)
+-                      const Padding(
+-                        padding: EdgeInsets.all(24),
+-                        child: Center(child: CircularProgressIndicator(color: _ink)),
+-                      )
+-                    else if (messages.isEmpty)
+-                      const _CenteredNote('No messages yet. Say hello.')
+-                    else
+-                      ..._buildMessageItems(messages, me.uid, thread),
+-                  ],
++          final short = isShortScreen(context);
++          final alertPanel = isChief && overdueTrips.isNotEmpty
++              ? _overduePanel(thread, overdueTrips, messages, dash, hallName)
++              : null;
++
++          return SafeArea(
++            top: false,
++            bottom: false,
++            child: Row(
++              crossAxisAlignment: CrossAxisAlignment.stretch,
++              children: [
++                Expanded(
++                  key: const ValueKey('thread'),
++                  child: Column(
++                    children: [
++                      Expanded(
++                        child: ListView(
++                          controller: _scroll,
++                          padding: const EdgeInsets.all(16),
++                          children: [
++                            _sessionCard(dash, hall, hallName),
++                            const SizedBox(height: 12),
++                            if (snapshot.hasError)
++                              const _CenteredNote('Could not load messages. Check your connection.')
++                            else if (snapshot.connectionState == ConnectionState.waiting && messages.isEmpty)
++                              const Padding(
++                                padding: EdgeInsets.all(24),
++                                child: Center(child: CircularProgressIndicator(color: _ink)),
++                              )
++                            else if (messages.isEmpty)
++                              const _CenteredNote('No messages yet. Say hello.')
++                            else
++                              ..._buildMessageItems(messages, me.uid, thread),
++                          ],
++                        ),
++                      ),
++                      if (alertPanel != null && !short)
++                        ConstrainedBox(
++                          constraints: BoxConstraints(
++                            maxHeight: MediaQuery.sizeOf(context).height * 0.4,
++                          ),
++                          child: alertPanel,
++                        ),
++                      _composer(thread),
++                    ],
++                  ),
+                 ),
+-              ),
+-              if (isChief && overdueTrips.isNotEmpty)
+-                _overduePanel(thread, overdueTrips, messages, dash, hallName),
+-              _composer(thread),
+-            ],
++                if (alertPanel != null && short)
++                  SizedBox(width: 280, child: alertPanel),
++              ],
++            ),
+           );
+         },
+       ),
+@@ -315,7 +340,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
+         color: Colors.white,
+         border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+       ),
+-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.4),
+       child: SingleChildScrollView(
+         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+         child: Column(
+@@ -401,7 +425,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
+               child: TextField(
+                 controller: _controller,
+                 minLines: 1,
+-                maxLines: 4,
++                maxLines: isShortScreen(context) ? 2 : 4,
+                 textCapitalization: TextCapitalization.sentences,
+                 decoration: InputDecoration(
+                   hintText: 'Type a message...',
+diff --git a/frontend/lib/views/email_verification_view.dart b/frontend/lib/views/email_verification_view.dart
+index a55496c..9be8f64 100644
+--- a/frontend/lib/views/email_verification_view.dart
++++ b/frontend/lib/views/email_verification_view.dart
+@@ -75,7 +75,7 @@ class _EmailVerificationViewState extends State<EmailVerificationView> {
+         actions: [TextButton(onPressed: _logout, child: const Text('Logout'))],
+       ),
+       body: Center(
+-        child: Padding(
++        child: SingleChildScrollView(
+           padding: const EdgeInsets.all(24),
+           child: Column(
+             mainAxisAlignment: MainAxisAlignment.center,
+diff --git a/frontend/lib/views/history_view.dart b/frontend/lib/views/history_view.dart
+index 91da39f..8a3c64d 100644
+--- a/frontend/lib/views/history_view.dart
++++ b/frontend/lib/views/history_view.dart
+@@ -1,6 +1,8 @@
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ 
++import '../utils/layout.dart';
++
+ import '../models/trip_model.dart';
+ import '../models/user_model.dart';
+ import '../models/student_model.dart';
+@@ -73,87 +75,112 @@ class _HistoryViewState extends State<HistoryView> {
+             ? 'CHIEF SUPERVISOR / HISTORY'
+             : 'EXAM SESSION / HISTORY',
+       ),
+-      body: Column(
+-        children: [
+-          Padding(
+-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+-            child: Column(
+-              children: [
+-                TextField(
+-                  controller: _searchController,
+-                  textCapitalization: TextCapitalization.characters,
+-                  onChanged: (v) =>
+-                      setState(() => _query = v.trim().toUpperCase()),
+-                  decoration: InputDecoration(
+-                    hintText: 'Search matric number',
+-                    prefixIcon: const Icon(Icons.search),
+-                    suffixIcon: _query.isEmpty
+-                        ? null
+-                        : IconButton(
+-                            icon: const Icon(Icons.clear),
+-                            onPressed: () {
+-                              _searchController.clear();
+-                              setState(() => _query = '');
+-                            },
+-                          ),
+-                    filled: true,
+-                    fillColor: Colors.white,
+-                    isDense: true,
+-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+-                    border: OutlineInputBorder(
+-                      borderRadius: BorderRadius.circular(10),
+-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+-                    ),
+-                  ),
+-                ),
+-                const SizedBox(height: 10),
+-                HallFilterBar(
+-                  halls: dash.halls,
+-                  selectedHallId: filter,
+-                  onChanged: (v) => setState(() => _hallFilter = v),
+-                ),
+-              ],
++      body: SafeArea(
++        top: false,
++        bottom: false,
++        child: CustomScrollView(
++          slivers: [
++            SliverPadding(
++              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
++              sliver: SliverToBoxAdapter(
++                child: _filters(context, dash, filter),
++              ),
+             ),
+-          ),
+-          Padding(
+-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+-            child: Align(
+-              alignment: Alignment.centerLeft,
+-              child: Text(
+-                '${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
+-                style: const TextStyle(
+-                  fontSize: 11,
+-                  color: Colors.grey,
+-                  letterSpacing: 0.5,
++            SliverPadding(
++              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
++              sliver: SliverToBoxAdapter(
++                child: Text(
++                  '${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
++                  style: const TextStyle(
++                    fontSize: 11,
++                    color: Colors.grey,
++                    letterSpacing: 0.5,
++                  ),
+                 ),
+               ),
+             ),
+-          ),
+-          Expanded(
+-            child: trips.isEmpty
+-                ? Center(
+-                    child: Padding(
+-                      padding: const EdgeInsets.all(24),
+-                      child: Text(
+-                        _query.isEmpty
+-                            ? 'No completed trips yet.'
+-                            : 'No trips match "$_query".',
+-                        style: const TextStyle(color: Colors.grey),
+-                      ),
++            if (trips.isEmpty)
++              SliverFillRemaining(
++                hasScrollBody: false,
++                child: Center(
++                  child: Padding(
++                    padding: const EdgeInsets.all(24),
++                    child: Text(
++                      _query.isEmpty
++                          ? 'No completed trips yet.'
++                          : 'No trips match "$_query".',
++                      style: const TextStyle(color: Colors.grey),
+                     ),
+-                  )
+-                : ListView.builder(
+-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+-                    itemCount: trips.length,
+-                    itemBuilder: (context, i) =>
+-                        _tripCard(context, dash, trips[i]),
+                   ),
+-          ),
+-        ],
++                ),
++              )
++            else
++              SliverPadding(
++                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
++                sliver: SliverList.builder(
++                  itemCount: trips.length,
++                  itemBuilder: (context, i) =>
++                      _tripCard(context, dash, trips[i]),
++                ),
++              ),
++          ],
++        ),
+       ),
+     );
+   }
+ 
++  /// Search and hall filter: side by side in landscape, stacked otherwise.
++  Widget _filters(
++    BuildContext context,
++    DashboardViewModel dash,
++    String? filter,
++  ) {
++    final search = TextField(
++      controller: _searchController,
++      textCapitalization: TextCapitalization.characters,
++      onChanged: (v) => setState(() => _query = v.trim().toUpperCase()),
++      decoration: InputDecoration(
++        hintText: 'Search matric number',
++        prefixIcon: const Icon(Icons.search),
++        suffixIcon: _query.isEmpty
++            ? null
++            : IconButton(
++                icon: const Icon(Icons.clear),
++                onPressed: () {
++                  _searchController.clear();
++                  setState(() => _query = '');
++                },
++              ),
++        filled: true,
++        fillColor: Colors.white,
++        isDense: true,
++        contentPadding: const EdgeInsets.symmetric(vertical: 12),
++        border: OutlineInputBorder(
++          borderRadius: BorderRadius.circular(10),
++          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
++        ),
++      ),
++    );
++
++    final hallFilter = HallFilterBar(
++      halls: dash.halls,
++      selectedHallId: filter,
++      onChanged: (v) => setState(() => _hallFilter = v),
++    );
++
++    if (isShortScreen(context)) {
++      return Row(
++        children: [
++          Expanded(child: search),
++          const SizedBox(width: 10),
++          Expanded(child: hallFilter),
++        ],
++      );
++    }
++
++    return Column(children: [search, const SizedBox(height: 10), hallFilter]);
++  }
++
+   Widget _tripCard(BuildContext context, DashboardViewModel dash, TripModel t) {
+     final late = dash.wasOverdue(t);
+     final start = t.startedAt!;
+diff --git a/frontend/lib/views/invigilator_dashboard_view.dart b/frontend/lib/views/invigilator_dashboard_view.dart
+index ea66f77..d9755bc 100644
+--- a/frontend/lib/views/invigilator_dashboard_view.dart
++++ b/frontend/lib/views/invigilator_dashboard_view.dart
+@@ -273,7 +273,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
+           ],
+         ),
+         body: Center(
+-          child: Padding(
++          child: SingleChildScrollView(
+             padding: const EdgeInsets.all(24),
+             child: Column(
+               mainAxisAlignment: MainAxisAlignment.center,
+diff --git a/frontend/lib/views/main_shell.dart b/frontend/lib/views/main_shell.dart
+index a5623fc..b5343bd 100644
+--- a/frontend/lib/views/main_shell.dart
++++ b/frontend/lib/views/main_shell.dart
+@@ -1,6 +1,8 @@
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ 
++import '../utils/layout.dart';
++
+ import '../models/user_model.dart';
+ import '../viewmodels/chat_viewmodel.dart';
+ import 'chat_list_view.dart';
+@@ -89,6 +91,25 @@ class _MainShellState extends State<MainShell> {
+       );
+     }
+ 
++    // In landscape, navigation moves to the side to give its height back.
++    final short = isShortScreen(context);
++
++    final destinations = <(Widget, Widget, String)>[
++      (const Icon(Icons.timer_outlined), const Icon(Icons.timer), 'Track'),
++      (const Icon(Icons.history), const Icon(Icons.history), 'History'),
++      if (_isChief)
++        (
++          const Icon(Icons.bar_chart_outlined),
++          const Icon(Icons.bar_chart),
++          'Summary',
++        ),
++      (
++        chatIcon(Icons.chat_bubble_outline),
++        chatIcon(Icons.chat_bubble),
++        'Chat',
++      ),
++    ];
++
+     return PopScope(
+       // Back closes an open chat, then returns to Track.
+       canPop: _index == 0 && _openChatId == null,
+@@ -104,25 +125,72 @@ class _MainShellState extends State<MainShell> {
+         });
+       },
+       child: Scaffold(
+-        body: IndexedStack(
+-          index: _index,
++        body: Row(
+           children: [
+-            _isChief
+-                ? const ChiefDashboardView()
+-                : const InvigilatorDashboardView(),
+-
+-            HistoryView(user: widget.user),
+-
+-            // Summary is only available to Chief Supervisors.
+-            _isChief ? SummaryView(user: widget.user) : const SizedBox.shrink(),
+-
+-            // Only built while visible, so opening a conversation marks it read.
+-            _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
++            if (short && !keyboardOpen) ...[
++              SafeArea(
++                right: false,
++                child: LayoutBuilder(
++                  // Scrolls if the screen is too short for every item.
++                  builder: (context, constraints) => SingleChildScrollView(
++                    child: ConstrainedBox(
++                      constraints: BoxConstraints(
++                        minHeight: constraints.maxHeight,
++                      ),
++                      child: IntrinsicHeight(
++                        child: NavigationRail(
++                          selectedIndex: _selectedNavigationIndex,
++                          onDestinationSelected: _onDestinationSelected,
++                          labelType: NavigationRailLabelType.all,
++                          backgroundColor: Colors.white,
++                          indicatorColor: const Color(0xFFE5E7EB),
++                          destinations: [
++                            for (final (icon, selected, label) in destinations)
++                              NavigationRailDestination(
++                                icon: icon,
++                                selectedIcon: selected,
++                                label: Text(label),
++                              ),
++                          ],
++                        ),
++                      ),
++                    ),
++                  ),
++                ),
++              ),
++              const VerticalDivider(width: 1),
++            ],
++            // The key keeps page state alive when the device is rotated.
++            Expanded(
++              key: const ValueKey('pages'),
++              child: MediaQuery.removePadding(
++                context: context,
++                removeLeft: short && !keyboardOpen,
++                child: IndexedStack(
++                  index: _index,
++                  children: [
++                    _isChief
++                        ? const ChiefDashboardView()
++                        : const InvigilatorDashboardView(),
++
++                    HistoryView(user: widget.user),
++
++                    // Summary is only available to Chief Supervisors.
++                    _isChief
++                        ? SummaryView(user: widget.user)
++                        : const SizedBox.shrink(),
++
++                    // Only built while visible, so opening a conversation marks it read.
++                    _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
++                  ],
++                ),
++              ),
++            ),
+           ],
+         ),
+ 
+         // Hide the navigation bar while the keyboard is open.
+-        bottomNavigationBar: keyboardOpen
++        bottomNavigationBar: short || keyboardOpen
+             ? null
+             : NavigationBar(
+                 selectedIndex: _selectedNavigationIndex,
+@@ -132,28 +200,12 @@ class _MainShellState extends State<MainShell> {
+                 indicatorColor: const Color(0xFFE5E7EB),
+                 height: 64,
+                 destinations: [
+-                  const NavigationDestination(
+-                    icon: Icon(Icons.timer_outlined),
+-                    selectedIcon: Icon(Icons.timer),
+-                    label: 'Track',
+-                  ),
+-                  const NavigationDestination(
+-                    icon: Icon(Icons.history),
+-                    label: 'History',
+-                  ),
+-
+-                  if (_isChief)
+-                    const NavigationDestination(
+-                      icon: Icon(Icons.bar_chart_outlined),
+-                      selectedIcon: Icon(Icons.bar_chart),
+-                      label: 'Summary',
++                  for (final (icon, selected, label) in destinations)
++                    NavigationDestination(
++                      icon: icon,
++                      selectedIcon: selected,
++                      label: label,
+                     ),
+-
+-                  NavigationDestination(
+-                    icon: chatIcon(Icons.chat_bubble_outline),
+-                    selectedIcon: chatIcon(Icons.chat_bubble),
+-                    label: 'Chat',
+-                  ),
+                 ],
+               ),
+       ),
+diff --git a/frontend/lib/views/widgets/create_exam_session_dialog.dart b/frontend/lib/views/widgets/create_exam_session_dialog.dart
+index 6a31f4f..271c125 100644
+--- a/frontend/lib/views/widgets/create_exam_session_dialog.dart
++++ b/frontend/lib/views/widgets/create_exam_session_dialog.dart
+@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+ 
+ import '../../models/user_model.dart';
++import '../../utils/layout.dart';
+ import '../../services/staff_directory_service.dart';
+ import '../../viewmodels/dashboard_viewmodel.dart';
+ import '../../viewmodels/exam_session_viewmodel.dart';
+@@ -249,8 +250,9 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
+   }
+ 
+   void _showMessage(String message) {
+-    ScaffoldMessenger.of(context)
+-        .showSnackBar(SnackBar(content: Text(message)));
++    ScaffoldMessenger.of(
++      context,
++    ).showSnackBar(SnackBar(content: Text(message)));
+   }
+ 
+   @override
+@@ -259,269 +261,282 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
+     final isBusy = _isSaving || sessionVM.isCreating;
+     final hallAlreadyCreated = _createdHallId != null;
+ 
+-    return PopScope(
+-      canPop: _allowDismiss || (!hallAlreadyCreated && !isBusy),
+-      child: AlertDialog(
+-        title: const Text(
+-          'Add Hall & Exam Session',
+-          style: TextStyle(fontWeight: FontWeight.bold),
+-        ),
+-        content: SizedBox(
+-          width: 440,
+-          child: SingleChildScrollView(
+-            child: Column(
+-              mainAxisSize: MainAxisSize.min,
+-              crossAxisAlignment: CrossAxisAlignment.start,
++    final form = SingleChildScrollView(
++      child: Column(
++        mainAxisSize: MainAxisSize.min,
++        crossAxisAlignment: CrossAxisAlignment.start,
++        children: [
++          const Text(
++            '1. Exam Hall Information',
++            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
++          ),
++          const SizedBox(height: 12),
++
++          TextField(
++            controller: _hallNameController,
++            enabled: !isBusy && !hallAlreadyCreated,
++            decoration: const InputDecoration(
++              labelText: 'Hall Name / Venue',
++              hintText: 'e.g. Dewan Sultan Iskandar (DSI)',
++              prefixIcon: Icon(Icons.meeting_room_outlined),
++              border: OutlineInputBorder(),
++            ),
++          ),
++          const SizedBox(height: 12),
++
++          TextField(
++            controller: _capacityController,
++            enabled: !isBusy && !hallAlreadyCreated,
++            keyboardType: TextInputType.number,
++            decoration: const InputDecoration(
++              labelText: 'Maximum Capacity',
++              hintText: 'e.g. 2, 3, 4',
++              prefixIcon: Icon(Icons.people_outline),
++              border: OutlineInputBorder(),
++            ),
++          ),
++
++          if (hallAlreadyCreated) ...[
++            const SizedBox(height: 8),
++            const Row(
+               children: [
+-                const Text(
+-                  '1. Exam Hall Information',
+-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+-                ),
+-                const SizedBox(height: 12),
+-
+-                TextField(
+-                  controller: _hallNameController,
+-                  enabled: !isBusy && !hallAlreadyCreated,
+-                  decoration: const InputDecoration(
+-                    labelText: 'Hall Name / Venue',
+-                    hintText: 'e.g. Dewan Sultan Iskandar (DSI)',
+-                    prefixIcon: Icon(Icons.meeting_room_outlined),
+-                    border: OutlineInputBorder(),
+-                  ),
+-                ),
+-                const SizedBox(height: 12),
+-
+-                TextField(
+-                  controller: _capacityController,
+-                  enabled: !isBusy && !hallAlreadyCreated,
+-                  keyboardType: TextInputType.number,
+-                  decoration: const InputDecoration(
+-                    labelText: 'Maximum Capacity',
+-                    hintText: 'e.g. 2, 3, 4',
+-                    prefixIcon: Icon(Icons.people_outline),
+-                    border: OutlineInputBorder(),
++                Icon(Icons.check_circle, color: Colors.green, size: 17),
++                SizedBox(width: 6),
++                Expanded(
++                  child: Text(
++                    'Venue saved. Complete the exam session below.',
++                    style: TextStyle(color: Colors.green, fontSize: 12),
+                   ),
+                 ),
++              ],
++            ),
++          ],
+ 
+-                if (hallAlreadyCreated) ...[
+-                  const SizedBox(height: 8),
+-                  const Row(
++          const SizedBox(height: 24),
++          const Divider(),
++          const SizedBox(height: 12),
++
++          const Text(
++            '2. Exam Session Information',
++            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
++          ),
++          const SizedBox(height: 12),
++
++          TextField(
++            controller: _subjectController,
++            enabled: !isBusy,
++            decoration: const InputDecoration(
++              labelText: 'Exam Subject',
++              hintText: 'e.g. Software Engineering',
++              prefixIcon: Icon(Icons.menu_book_outlined),
++              border: OutlineInputBorder(),
++            ),
++          ),
++
++          const SizedBox(height: 18),
++          const Text(
++            'Exam Date',
++            style: TextStyle(fontWeight: FontWeight.w600),
++          ),
++          const SizedBox(height: 8),
++
++          SizedBox(
++            width: double.infinity,
++            child: OutlinedButton.icon(
++              onPressed: isBusy ? null : _selectDate,
++              icon: const Icon(Icons.calendar_today),
++              label: Text(_formatDate(_startAt)),
++            ),
++          ),
++
++          const SizedBox(height: 12),
++          const Text(
++            'Exam Time',
++            style: TextStyle(fontWeight: FontWeight.w600),
++          ),
++          const SizedBox(height: 8),
++
++          Row(
++            children: [
++              Expanded(
++                child: OutlinedButton(
++                  onPressed: isBusy ? null : _selectStartTime,
++                  child: Column(
+                     children: [
+-                      Icon(Icons.check_circle, color: Colors.green, size: 17),
+-                      SizedBox(width: 6),
+-                      Expanded(
+-                        child: Text(
+-                          'Venue saved. Complete the exam session below.',
+-                          style: TextStyle(color: Colors.green, fontSize: 12),
+-                        ),
+-                      ),
++                      const Text('Start', style: TextStyle(color: Colors.grey)),
++                      Text(_formatTime(_startAt)),
+                     ],
+                   ),
+-                ],
+-
+-                const SizedBox(height: 24),
+-                const Divider(),
+-                const SizedBox(height: 12),
+-
+-                const Text(
+-                  '2. Exam Session Information',
+-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                 ),
+-                const SizedBox(height: 12),
+-
+-                TextField(
+-                  controller: _subjectController,
+-                  enabled: !isBusy,
+-                  decoration: const InputDecoration(
+-                    labelText: 'Exam Subject',
+-                    hintText: 'e.g. Software Engineering',
+-                    prefixIcon: Icon(Icons.menu_book_outlined),
+-                    border: OutlineInputBorder(),
++              ),
++              const SizedBox(width: 10),
++              Expanded(
++                child: OutlinedButton(
++                  onPressed: isBusy ? null : _selectEndTime,
++                  child: Column(
++                    children: [
++                      const Text('End', style: TextStyle(color: Colors.grey)),
++                      Text(_formatTime(_endAt)),
++                    ],
+                   ),
+                 ),
++              ),
++            ],
++          ),
+ 
+-                const SizedBox(height: 18),
+-                const Text(
+-                  'Exam Date',
+-                  style: TextStyle(fontWeight: FontWeight.w600),
+-                ),
+-                const SizedBox(height: 8),
+-
+-                SizedBox(
+-                  width: double.infinity,
+-                  child: OutlinedButton.icon(
+-                    onPressed: isBusy ? null : _selectDate,
+-                    icon: const Icon(Icons.calendar_today),
+-                    label: Text(_formatDate(_startAt)),
+-                  ),
+-                ),
++          const SizedBox(height: 24),
++          const Divider(),
++          const SizedBox(height: 12),
+ 
+-                const SizedBox(height: 12),
+-                const Text(
+-                  'Exam Time',
+-                  style: TextStyle(fontWeight: FontWeight.w600),
+-                ),
+-                const SizedBox(height: 8),
+-
+-                Row(
+-                  children: [
+-                    Expanded(
+-                      child: OutlinedButton(
+-                        onPressed: isBusy ? null : _selectStartTime,
+-                        child: Column(
+-                          children: [
+-                            const Text(
+-                              'Start',
+-                              style: TextStyle(color: Colors.grey),
+-                            ),
+-                            Text(_formatTime(_startAt)),
+-                          ],
+-                        ),
+-                      ),
+-                    ),
+-                    const SizedBox(width: 10),
+-                    Expanded(
+-                      child: OutlinedButton(
+-                        onPressed: isBusy ? null : _selectEndTime,
+-                        child: Column(
+-                          children: [
+-                            const Text(
+-                              'End',
+-                              style: TextStyle(color: Colors.grey),
+-                            ),
+-                            Text(_formatTime(_endAt)),
+-                          ],
+-                        ),
+-                      ),
+-                    ),
+-                  ],
++          const Text(
++            '3. Assign Invigilators',
++            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
++          ),
++          const SizedBox(height: 8),
++
++          StreamBuilder<List<UserModel>>(
++            stream: _staffDirectory.watchInvigilators(),
++            builder: (context, snapshot) {
++              if (snapshot.connectionState == ConnectionState.waiting &&
++                  !snapshot.hasData) {
++                return const Center(
++                  child: Padding(
++                    padding: EdgeInsets.all(16),
++                    child: CircularProgressIndicator(),
++                  ),
++                );
++              }
++
++              if (snapshot.hasError) {
++                return const Text(
++                  'Unable to load invigilators.',
++                  style: TextStyle(color: Colors.red),
++                );
++              }
++
++              final invigilators = snapshot.data ?? [];
++
++              if (invigilators.isEmpty) {
++                return const Text(
++                  'No registered invigilators found.',
++                  style: TextStyle(color: Colors.grey),
++                );
++              }
++
++              return Container(
++                constraints: const BoxConstraints(maxHeight: 200),
++                decoration: BoxDecoration(
++                  border: Border.all(color: Colors.grey.shade300),
++                  borderRadius: BorderRadius.circular(8),
+                 ),
++                child: ListView.builder(
++                  shrinkWrap: true,
++                  itemCount: invigilators.length,
++                  itemBuilder: (context, index) {
++                    final staff = invigilators[index];
++                    final selected = _selectedInvigilatorUids.contains(
++                      staff.uid,
++                    );
+ 
+-                const SizedBox(height: 24),
+-                const Divider(),
+-                const SizedBox(height: 12),
+-
+-                const Text(
+-                  '3. Assign Invigilators',
+-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+-                ),
+-                const SizedBox(height: 8),
+-
+-                StreamBuilder<List<UserModel>>(
+-                  stream: _staffDirectory.watchInvigilators(),
+-                  builder: (context, snapshot) {
+-                    if (snapshot.connectionState == ConnectionState.waiting &&
+-                        !snapshot.hasData) {
+-                      return const Center(
+-                        child: Padding(
+-                          padding: EdgeInsets.all(16),
+-                          child: CircularProgressIndicator(),
+-                        ),
+-                      );
+-                    }
+-
+-                    if (snapshot.hasError) {
+-                      return const Text(
+-                        'Unable to load invigilators.',
+-                        style: TextStyle(color: Colors.red),
+-                      );
+-                    }
+-
+-                    final invigilators = snapshot.data ?? [];
+-
+-                    if (invigilators.isEmpty) {
+-                      return const Text(
+-                        'No registered invigilators found.',
+-                        style: TextStyle(color: Colors.grey),
+-                      );
+-                    }
+-
+-                    return Container(
+-                      constraints: const BoxConstraints(maxHeight: 200),
+-                      decoration: BoxDecoration(
+-                        border: Border.all(color: Colors.grey.shade300),
+-                        borderRadius: BorderRadius.circular(8),
+-                      ),
+-                      child: ListView.builder(
+-                        shrinkWrap: true,
+-                        itemCount: invigilators.length,
+-                        itemBuilder: (context, index) {
+-                          final staff = invigilators[index];
+-                          final selected = _selectedInvigilatorUids.contains(
+-                            staff.uid,
+-                          );
+-
+-                          return CheckboxListTile(
+-                            dense: true,
+-                            value: selected,
+-                            title: Text(staff.fullName),
+-                            subtitle: Text('Staff ID: ${staff.staffId}'),
+-                            onChanged: isBusy
+-                                ? null
+-                                : (checked) {
+-                                    setState(() {
+-                                      if (checked == true) {
+-                                        _selectedInvigilatorUids.add(staff.uid);
+-                                      } else {
+-                                        _selectedInvigilatorUids.remove(
+-                                          staff.uid,
+-                                        );
+-                                      }
+-                                    });
+-                                  },
+-                          );
+-                        },
+-                      ),
++                    return CheckboxListTile(
++                      dense: true,
++                      value: selected,
++                      title: Text(staff.fullName),
++                      subtitle: Text('Staff ID: ${staff.staffId}'),
++                      onChanged: isBusy
++                          ? null
++                          : (checked) {
++                              setState(() {
++                                if (checked == true) {
++                                  _selectedInvigilatorUids.add(staff.uid);
++                                } else {
++                                  _selectedInvigilatorUids.remove(staff.uid);
++                                }
++                              });
++                            },
+                     );
+                   },
+                 ),
+-
+-                if (_errorMessage != null) ...[
+-                  const SizedBox(height: 16),
+-                  Container(
+-                    width: double.infinity,
+-                    padding: const EdgeInsets.all(12),
+-                    decoration: BoxDecoration(
+-                      color: Colors.red.shade50,
+-                      borderRadius: BorderRadius.circular(8),
+-                    ),
+-                    child: Text(
+-                      _errorMessage!,
+-                      style: TextStyle(
+-                        color: Colors.red.shade800,
+-                        fontSize: 13,
+-                      ),
+-                    ),
+-                  ),
+-                ],
+-              ],
+-            ),
+-          ),
+-        ),
+-        actions: [
+-          TextButton(
+-            onPressed: isBusy ? null : _cancelCreation,
+-            child: const Text('Cancel'),
++              );
++            },
+           ),
+-          ElevatedButton(
+-            onPressed: isBusy ? null : _createHallAndSession,
+-            style: ElevatedButton.styleFrom(
+-              backgroundColor: const Color(0xFF0F172A),
+-              foregroundColor: Colors.white,
++
++          if (_errorMessage != null) ...[
++            const SizedBox(height: 16),
++            Container(
++              width: double.infinity,
++              padding: const EdgeInsets.all(12),
++              decoration: BoxDecoration(
++                color: Colors.red.shade50,
++                borderRadius: BorderRadius.circular(8),
++              ),
++              child: Text(
++                _errorMessage!,
++                style: TextStyle(color: Colors.red.shade800, fontSize: 13),
++              ),
+             ),
+-            child: isBusy
+-                ? const SizedBox(
+-                    width: 18,
+-                    height: 18,
+-                    child: CircularProgressIndicator(
+-                      strokeWidth: 2,
+-                      color: Colors.white,
+-                    ),
+-                  )
+-                : const Text('Create Hall & Session'),
+-          ),
++          ],
+         ],
+       ),
+     );
++
++    final cancelButton = TextButton(
++      onPressed: isBusy ? null : _cancelCreation,
++      child: const Text('Cancel'),
++    );
++
++    final createButton = ElevatedButton(
++      onPressed: isBusy ? null : _createHallAndSession,
++      style: ElevatedButton.styleFrom(
++        backgroundColor: const Color(0xFF0F172A),
++        foregroundColor: Colors.white,
++      ),
++      child: isBusy
++          ? const SizedBox(
++              width: 18,
++              height: 18,
++              child: CircularProgressIndicator(
++                strokeWidth: 2,
++                color: Colors.white,
++              ),
++            )
++          : const Text('Create Hall & Session'),
++    );
++
++    const title = Text(
++      'Add Hall & Exam Session',
++      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
++    );
++
++    return PopScope(
++      canPop: _allowDismiss || (!hallAlreadyCreated && !isBusy),
++      // A centred dialog leaves almost no room for the form in landscape.
++      child: isShortScreen(context)
++          ? Dialog.fullscreen(
++              child: Scaffold(
++                appBar: AppBar(
++                  automaticallyImplyLeading: false,
++                  title: title,
++                  actions: [
++                    cancelButton,
++                    const SizedBox(width: 8),
++                    createButton,
++                    const SizedBox(width: 12),
++                  ],
++                ),
++                body: SafeArea(
++                  child: Padding(
++                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
++                    child: form,
++                  ),
++                ),
++              ),
++            )
++          : AlertDialog(
++              title: title,
++              content: SizedBox(width: 440, child: form),
++              actions: [cancelButton, createButton],
++            ),
++    );
+   }
+ }
+diff --git a/frontend/lib/views/widgets/history_sheet.dart b/frontend/lib/views/widgets/history_sheet.dart
+index 7aa7999..22a3dad 100644
+--- a/frontend/lib/views/widgets/history_sheet.dart
++++ b/frontend/lib/views/widgets/history_sheet.dart
+@@ -22,10 +22,12 @@ void showHistorySheet(BuildContext context, String rawMatric) {
+   showModalBottomSheet(
+     context: context,
+     backgroundColor: Colors.white,
++    isScrollControlled: true,
++    useSafeArea: true,
+     shape: const RoundedRectangleBorder(
+       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+     ),
+-    builder: (_) => Padding(
++    builder: (_) => SingleChildScrollView(
+       padding: const EdgeInsets.all(20),
+       child: Column(
+         mainAxisSize: MainAxisSize.min,
+diff --git a/frontend/lib/views/widgets/overdue_alert_modal.dart b/frontend/lib/views/widgets/overdue_alert_modal.dart
+index 96be341..4da2846 100644
+--- a/frontend/lib/views/widgets/overdue_alert_modal.dart
++++ b/frontend/lib/views/widgets/overdue_alert_modal.dart
+@@ -1,6 +1,7 @@
+ import 'package:flutter/material.dart';
+ 
+ import '../../models/trip_model.dart';
++import '../../utils/layout.dart';
+ 
+ class OverdueAlertModalDialog extends StatelessWidget {
+   final TripModel trip;
+@@ -24,15 +25,25 @@ class OverdueAlertModalDialog extends StatelessWidget {
+     final minutes = elapsed.inMinutes;
+     final seconds = elapsed.inSeconds % 60;
+ 
++    // In landscape: drop the large icon and put the buttons side by side.
++    final short = isShortScreen(context);
++
+     return AlertDialog(
++      scrollable: true,
++      insetPadding: EdgeInsets.symmetric(
++        horizontal: 40,
++        vertical: short ? 12 : 24,
++      ),
+       shape: RoundedRectangleBorder(
+         borderRadius: BorderRadius.circular(16),
+       ),
+-      icon: const Icon(
+-        Icons.warning_amber_rounded,
+-        color: Colors.red,
+-        size: 42,
+-      ),
++      icon: short
++          ? null
++          : const Icon(
++              Icons.warning_amber_rounded,
++              color: Colors.red,
++              size: 42,
++            ),
+       title: const Text(
+         'Overdue Student Alert',
+         textAlign: TextAlign.center,
+@@ -66,7 +77,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
+       actionsAlignment: MainAxisAlignment.center,
+       actions: [
+         SizedBox(
+-          width: double.infinity,
++          width: short ? null : double.infinity,
+           child: ElevatedButton.icon(
+             onPressed: () {
+               onMarkReturned();
+@@ -81,7 +92,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
+           ),
+         ),
+         SizedBox(
+-          width: double.infinity,
++          width: short ? null : double.infinity,
+           child: OutlinedButton(
+             onPressed: () {
+               onAcknowledge();
+@@ -91,7 +102,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
+           ),
+         ),
+         SizedBox(
+-          width: double.infinity,
++          width: short ? null : double.infinity,
+           child: ElevatedButton.icon(
+             onPressed: () {
+               onEscalate();

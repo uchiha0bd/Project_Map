@@ -4,6 +4,7 @@ import '../models/chat_models.dart';
 import '../models/hall_model.dart';
 import '../models/trip_model.dart';
 import '../utils/chat_time.dart';
+import '../utils/layout.dart';
 import '../viewmodels/auth_viewmodel.dart';
 import '../viewmodels/chat_viewmodel.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
@@ -151,33 +152,57 @@ class _ChatThreadViewState extends State<ChatThreadView> {
             _scrollToEnd();
           }
 
-          return Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _sessionCard(dash, hall, hallName),
-                    const SizedBox(height: 12),
-                    if (snapshot.hasError)
-                      const _CenteredNote('Could not load messages. Check your connection.')
-                    else if (snapshot.connectionState == ConnectionState.waiting && messages.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator(color: _ink)),
-                      )
-                    else if (messages.isEmpty)
-                      const _CenteredNote('No messages yet. Say hello.')
-                    else
-                      ..._buildMessageItems(messages, me.uid, thread),
-                  ],
+          final short = isShortScreen(context);
+          final alertPanel = isChief && overdueTrips.isNotEmpty
+              ? _overduePanel(thread, overdueTrips, messages, dash, hallName)
+              : null;
+
+          return SafeArea(
+            top: false,
+            bottom: false,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  key: const ValueKey('thread'),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: ListView(
+                          controller: _scroll,
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            _sessionCard(dash, hall, hallName),
+                            const SizedBox(height: 12),
+                            if (snapshot.hasError)
+                              const _CenteredNote('Could not load messages. Check your connection.')
+                            else if (snapshot.connectionState == ConnectionState.waiting && messages.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Center(child: CircularProgressIndicator(color: _ink)),
+                              )
+                            else if (messages.isEmpty)
+                              const _CenteredNote('No messages yet. Say hello.')
+                            else
+                              ..._buildMessageItems(messages, me.uid, thread),
+                          ],
+                        ),
+                      ),
+                      if (alertPanel != null && !short)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+                          ),
+                          child: alertPanel,
+                        ),
+                      _composer(thread),
+                    ],
+                  ),
                 ),
-              ),
-              if (isChief && overdueTrips.isNotEmpty)
-                _overduePanel(thread, overdueTrips, messages, dash, hallName),
-              _composer(thread),
-            ],
+                if (alertPanel != null && short)
+                  SizedBox(width: 280, child: alertPanel),
+              ],
+            ),
           );
         },
       ),
@@ -315,7 +340,6 @@ class _ChatThreadViewState extends State<ChatThreadView> {
         color: Colors.white,
         border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.4),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
         child: Column(
@@ -401,7 +425,7 @@ class _ChatThreadViewState extends State<ChatThreadView> {
               child: TextField(
                 controller: _controller,
                 minLines: 1,
-                maxLines: 4,
+                maxLines: isShortScreen(context) ? 2 : 4,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   hintText: 'Type a message...',

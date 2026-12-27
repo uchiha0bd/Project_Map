@@ -75,7 +75,7 @@ class _EmailVerificationViewState extends State<EmailVerificationView> {
         actions: [TextButton(onPressed: _logout, child: const Text('Logout'))],
       ),
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../utils/layout.dart';
+
 import '../models/user_model.dart';
 import '../viewmodels/chat_viewmodel.dart';
 import 'chat_list_view.dart';
@@ -89,6 +91,25 @@ class _MainShellState extends State<MainShell> {
       );
     }
 
+    // In landscape, navigation moves to the side to give its height back.
+    final short = isShortScreen(context);
+
+    final destinations = <(Widget, Widget, String)>[
+      (const Icon(Icons.timer_outlined), const Icon(Icons.timer), 'Track'),
+      (const Icon(Icons.history), const Icon(Icons.history), 'History'),
+      if (_isChief)
+        (
+          const Icon(Icons.bar_chart_outlined),
+          const Icon(Icons.bar_chart),
+          'Summary',
+        ),
+      (
+        chatIcon(Icons.chat_bubble_outline),
+        chatIcon(Icons.chat_bubble),
+        'Chat',
+      ),
+    ];
+
     return PopScope(
       // Back closes an open chat, then returns to Track.
       canPop: _index == 0 && _openChatId == null,
@@ -104,25 +125,72 @@ class _MainShellState extends State<MainShell> {
         });
       },
       child: Scaffold(
-        body: IndexedStack(
-          index: _index,
+        body: Row(
           children: [
-            _isChief
-                ? const ChiefDashboardView()
-                : const InvigilatorDashboardView(),
+            if (short && !keyboardOpen) ...[
+              SafeArea(
+                right: false,
+                child: LayoutBuilder(
+                  // Scrolls if the screen is too short for every item.
+                  builder: (context, constraints) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: IntrinsicHeight(
+                        child: NavigationRail(
+                          selectedIndex: _selectedNavigationIndex,
+                          onDestinationSelected: _onDestinationSelected,
+                          labelType: NavigationRailLabelType.all,
+                          backgroundColor: Colors.white,
+                          indicatorColor: const Color(0xFFE5E7EB),
+                          destinations: [
+                            for (final (icon, selected, label) in destinations)
+                              NavigationRailDestination(
+                                icon: icon,
+                                selectedIcon: selected,
+                                label: Text(label),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const VerticalDivider(width: 1),
+            ],
+            // The key keeps page state alive when the device is rotated.
+            Expanded(
+              key: const ValueKey('pages'),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: short && !keyboardOpen,
+                child: IndexedStack(
+                  index: _index,
+                  children: [
+                    _isChief
+                        ? const ChiefDashboardView()
+                        : const InvigilatorDashboardView(),
 
-            HistoryView(user: widget.user),
+                    HistoryView(user: widget.user),
 
-            // Summary is only available to Chief Supervisors.
-            _isChief ? SummaryView(user: widget.user) : const SizedBox.shrink(),
+                    // Summary is only available to Chief Supervisors.
+                    _isChief
+                        ? SummaryView(user: widget.user)
+                        : const SizedBox.shrink(),
 
-            // Only built while visible, so opening a conversation marks it read.
-            _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
+                    // Only built while visible, so opening a conversation marks it read.
+                    _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
 
         // Hide the navigation bar while the keyboard is open.
-        bottomNavigationBar: keyboardOpen
+        bottomNavigationBar: short || keyboardOpen
             ? null
             : NavigationBar(
                 selectedIndex: _selectedNavigationIndex,
@@ -132,28 +200,12 @@ class _MainShellState extends State<MainShell> {
                 indicatorColor: const Color(0xFFE5E7EB),
                 height: 64,
                 destinations: [
-                  const NavigationDestination(
-                    icon: Icon(Icons.timer_outlined),
-                    selectedIcon: Icon(Icons.timer),
-                    label: 'Track',
-                  ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.history),
-                    label: 'History',
-                  ),
-
-                  if (_isChief)
-                    const NavigationDestination(
-                      icon: Icon(Icons.bar_chart_outlined),
-                      selectedIcon: Icon(Icons.bar_chart),
-                      label: 'Summary',
+                  for (final (icon, selected, label) in destinations)
+                    NavigationDestination(
+                      icon: icon,
+                      selectedIcon: selected,
+                      label: label,
                     ),
-
-                  NavigationDestination(
-                    icon: chatIcon(Icons.chat_bubble_outline),
-                    selectedIcon: chatIcon(Icons.chat_bubble),
-                    label: 'Chat',
-                  ),
                 ],
               ),
       ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../utils/layout.dart';
+
 import '../models/trip_model.dart';
 import '../models/user_model.dart';
 import '../models/student_model.dart';
@@ -73,85 +75,110 @@ class _HistoryViewState extends State<HistoryView> {
             ? 'CHIEF SUPERVISOR / HISTORY'
             : 'EXAM SESSION / HISTORY',
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchController,
-                  textCapitalization: TextCapitalization.characters,
-                  onChanged: (v) =>
-                      setState(() => _query = v.trim().toUpperCase()),
-                  decoration: InputDecoration(
-                    hintText: 'Search matric number',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                          ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                HallFilterBar(
-                  halls: dash.halls,
-                  selectedHallId: filter,
-                  onChanged: (v) => setState(() => _hallFilter = v),
-                ),
-              ],
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              sliver: SliverToBoxAdapter(
+                child: _filters(context, dash, filter),
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Colors.grey,
-                  letterSpacing: 0.5,
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  '${trips.length} COMPLETED TRIP${trips.length == 1 ? '' : 'S'}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.grey,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
             ),
-          ),
-          Expanded(
-            child: trips.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _query.isEmpty
-                            ? 'No completed trips yet.'
-                            : 'No trips match "$_query".',
-                        style: const TextStyle(color: Colors.grey),
-                      ),
+            if (trips.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _query.isEmpty
+                          ? 'No completed trips yet.'
+                          : 'No trips match "$_query".',
+                      style: const TextStyle(color: Colors.grey),
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    itemCount: trips.length,
-                    itemBuilder: (context, i) =>
-                        _tripCard(context, dash, trips[i]),
                   ),
-          ),
-        ],
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                sliver: SliverList.builder(
+                  itemCount: trips.length,
+                  itemBuilder: (context, i) =>
+                      _tripCard(context, dash, trips[i]),
+                ),
+              ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Search and hall filter: side by side in landscape, stacked otherwise.
+  Widget _filters(
+    BuildContext context,
+    DashboardViewModel dash,
+    String? filter,
+  ) {
+    final search = TextField(
+      controller: _searchController,
+      textCapitalization: TextCapitalization.characters,
+      onChanged: (v) => setState(() => _query = v.trim().toUpperCase()),
+      decoration: InputDecoration(
+        hintText: 'Search matric number',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+              ),
+        filled: true,
+        fillColor: Colors.white,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
+    );
+
+    final hallFilter = HallFilterBar(
+      halls: dash.halls,
+      selectedHallId: filter,
+      onChanged: (v) => setState(() => _hallFilter = v),
+    );
+
+    if (isShortScreen(context)) {
+      return Row(
+        children: [
+          Expanded(child: search),
+          const SizedBox(width: 10),
+          Expanded(child: hallFilter),
+        ],
+      );
+    }
+
+    return Column(children: [search, const SizedBox(height: 10), hallFilter]);
   }
 
   Widget _tripCard(BuildContext context, DashboardViewModel dash, TripModel t) {

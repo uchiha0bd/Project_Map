@@ -273,7 +273,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           ],
         ),
         body: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

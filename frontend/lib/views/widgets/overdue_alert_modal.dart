@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/trip_model.dart';
+import '../../utils/layout.dart';
 
 class OverdueAlertModalDialog extends StatelessWidget {
   final TripModel trip;
@@ -24,15 +25,25 @@ class OverdueAlertModalDialog extends StatelessWidget {
     final minutes = elapsed.inMinutes;
     final seconds = elapsed.inSeconds % 60;
 
+    // In landscape: drop the large icon and put the buttons side by side.
+    final short = isShortScreen(context);
+
     return AlertDialog(
+      scrollable: true,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: 40,
+        vertical: short ? 12 : 24,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
       ),
-      icon: const Icon(
-        Icons.warning_amber_rounded,
-        color: Colors.red,
-        size: 42,
-      ),
+      icon: short
+          ? null
+          : const Icon(
+              Icons.warning_amber_rounded,
+              color: Colors.red,
+              size: 42,
+            ),
       title: const Text(
         'Overdue Student Alert',
         textAlign: TextAlign.center,
@@ -66,7 +77,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
       actionsAlignment: MainAxisAlignment.center,
       actions: [
         SizedBox(
-          width: double.infinity,
+          width: short ? null : double.infinity,
           child: ElevatedButton.icon(
             onPressed: () {
               onMarkReturned();
@@ -81,7 +92,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
           ),
         ),
         SizedBox(
-          width: double.infinity,
+          width: short ? null : double.infinity,
           child: OutlinedButton(
             onPressed: () {
               onAcknowledge();
@@ -91,7 +102,7 @@ class OverdueAlertModalDialog extends StatelessWidget {
           ),
         ),
         SizedBox(
-          width: double.infinity,
+          width: short ? null : double.infinity,
           child: ElevatedButton.icon(
             onPressed: () {
               onEscalate();

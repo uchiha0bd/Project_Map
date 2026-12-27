@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/user_model.dart';
+import '../../utils/layout.dart';
 import '../../services/staff_directory_service.dart';
 import '../../viewmodels/dashboard_viewmodel.dart';
 import '../../viewmodels/exam_session_viewmodel.dart';
@@ -249,8 +250,9 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -259,269 +261,282 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
     final isBusy = _isSaving || sessionVM.isCreating;
     final hallAlreadyCreated = _createdHallId != null;
 
-    return PopScope(
-      canPop: _allowDismiss || (!hallAlreadyCreated && !isBusy),
-      child: AlertDialog(
-        title: const Text(
-          'Add Hall & Exam Session',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final form = SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '1. Exam Hall Information',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          ),
+          const SizedBox(height: 12),
+
+          TextField(
+            controller: _hallNameController,
+            enabled: !isBusy && !hallAlreadyCreated,
+            decoration: const InputDecoration(
+              labelText: 'Hall Name / Venue',
+              hintText: 'e.g. Dewan Sultan Iskandar (DSI)',
+              prefixIcon: Icon(Icons.meeting_room_outlined),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          TextField(
+            controller: _capacityController,
+            enabled: !isBusy && !hallAlreadyCreated,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Maximum Capacity',
+              hintText: 'e.g. 2, 3, 4',
+              prefixIcon: Icon(Icons.people_outline),
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          if (hallAlreadyCreated) ...[
+            const SizedBox(height: 8),
+            const Row(
               children: [
-                const Text(
-                  '1. Exam Hall Information',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                const SizedBox(height: 12),
-
-                TextField(
-                  controller: _hallNameController,
-                  enabled: !isBusy && !hallAlreadyCreated,
-                  decoration: const InputDecoration(
-                    labelText: 'Hall Name / Venue',
-                    hintText: 'e.g. Dewan Sultan Iskandar (DSI)',
-                    prefixIcon: Icon(Icons.meeting_room_outlined),
-                    border: OutlineInputBorder(),
+                Icon(Icons.check_circle, color: Colors.green, size: 17),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Venue saved. Complete the exam session below.',
+                    style: TextStyle(color: Colors.green, fontSize: 12),
                   ),
                 ),
-                const SizedBox(height: 12),
+              ],
+            ),
+          ],
 
-                TextField(
-                  controller: _capacityController,
-                  enabled: !isBusy && !hallAlreadyCreated,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Maximum Capacity',
-                    hintText: 'e.g. 2, 3, 4',
-                    prefixIcon: Icon(Icons.people_outline),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 12),
 
-                if (hallAlreadyCreated) ...[
-                  const SizedBox(height: 8),
-                  const Row(
+          const Text(
+            '2. Exam Session Information',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          ),
+          const SizedBox(height: 12),
+
+          TextField(
+            controller: _subjectController,
+            enabled: !isBusy,
+            decoration: const InputDecoration(
+              labelText: 'Exam Subject',
+              hintText: 'e.g. Software Engineering',
+              prefixIcon: Icon(Icons.menu_book_outlined),
+              border: OutlineInputBorder(),
+            ),
+          ),
+
+          const SizedBox(height: 18),
+          const Text(
+            'Exam Date',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: isBusy ? null : _selectDate,
+              icon: const Icon(Icons.calendar_today),
+              label: Text(_formatDate(_startAt)),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+          const Text(
+            'Exam Time',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: isBusy ? null : _selectStartTime,
+                  child: Column(
                     children: [
-                      Icon(Icons.check_circle, color: Colors.green, size: 17),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Venue saved. Complete the exam session below.',
-                          style: TextStyle(color: Colors.green, fontSize: 12),
-                        ),
-                      ),
+                      const Text('Start', style: TextStyle(color: Colors.grey)),
+                      Text(_formatTime(_startAt)),
                     ],
                   ),
-                ],
-
-                const SizedBox(height: 24),
-                const Divider(),
-                const SizedBox(height: 12),
-
-                const Text(
-                  '2. Exam Session Information',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
-                const SizedBox(height: 12),
-
-                TextField(
-                  controller: _subjectController,
-                  enabled: !isBusy,
-                  decoration: const InputDecoration(
-                    labelText: 'Exam Subject',
-                    hintText: 'e.g. Software Engineering',
-                    prefixIcon: Icon(Icons.menu_book_outlined),
-                    border: OutlineInputBorder(),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: isBusy ? null : _selectEndTime,
+                  child: Column(
+                    children: [
+                      const Text('End', style: TextStyle(color: Colors.grey)),
+                      Text(_formatTime(_endAt)),
+                    ],
                   ),
                 ),
+              ),
+            ],
+          ),
 
-                const SizedBox(height: 18),
-                const Text(
-                  'Exam Date',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 12),
 
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: isBusy ? null : _selectDate,
-                    icon: const Icon(Icons.calendar_today),
-                    label: Text(_formatDate(_startAt)),
+          const Text(
+            '3. Assign Invigilators',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          ),
+          const SizedBox(height: 8),
+
+          StreamBuilder<List<UserModel>>(
+            stream: _staffDirectory.watchInvigilators(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(),
                   ),
+                );
+              }
+
+              if (snapshot.hasError) {
+                return const Text(
+                  'Unable to load invigilators.',
+                  style: TextStyle(color: Colors.red),
+                );
+              }
+
+              final invigilators = snapshot.data ?? [];
+
+              if (invigilators.isEmpty) {
+                return const Text(
+                  'No registered invigilators found.',
+                  style: TextStyle(color: Colors.grey),
+                );
+              }
+
+              return Container(
+                constraints: const BoxConstraints(maxHeight: 200),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade300),
+                  borderRadius: BorderRadius.circular(8),
                 ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: invigilators.length,
+                  itemBuilder: (context, index) {
+                    final staff = invigilators[index];
+                    final selected = _selectedInvigilatorUids.contains(
+                      staff.uid,
+                    );
 
-                const SizedBox(height: 12),
-                const Text(
-                  'Exam Time',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: isBusy ? null : _selectStartTime,
-                        child: Column(
-                          children: [
-                            const Text(
-                              'Start',
-                              style: TextStyle(color: Colors.grey),
-                            ),
-                            Text(_formatTime(_startAt)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: isBusy ? null : _selectEndTime,
-                        child: Column(
-                          children: [
-                            const Text(
-                              'End',
-                              style: TextStyle(color: Colors.grey),
-                            ),
-                            Text(_formatTime(_endAt)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 24),
-                const Divider(),
-                const SizedBox(height: 12),
-
-                const Text(
-                  '3. Assign Invigilators',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                const SizedBox(height: 8),
-
-                StreamBuilder<List<UserModel>>(
-                  stream: _staffDirectory.watchInvigilators(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting &&
-                        !snapshot.hasData) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: CircularProgressIndicator(),
-                        ),
-                      );
-                    }
-
-                    if (snapshot.hasError) {
-                      return const Text(
-                        'Unable to load invigilators.',
-                        style: TextStyle(color: Colors.red),
-                      );
-                    }
-
-                    final invigilators = snapshot.data ?? [];
-
-                    if (invigilators.isEmpty) {
-                      return const Text(
-                        'No registered invigilators found.',
-                        style: TextStyle(color: Colors.grey),
-                      );
-                    }
-
-                    return Container(
-                      constraints: const BoxConstraints(maxHeight: 200),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey.shade300),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: invigilators.length,
-                        itemBuilder: (context, index) {
-                          final staff = invigilators[index];
-                          final selected = _selectedInvigilatorUids.contains(
-                            staff.uid,
-                          );
-
-                          return CheckboxListTile(
-                            dense: true,
-                            value: selected,
-                            title: Text(staff.fullName),
-                            subtitle: Text('Staff ID: ${staff.staffId}'),
-                            onChanged: isBusy
-                                ? null
-                                : (checked) {
-                                    setState(() {
-                                      if (checked == true) {
-                                        _selectedInvigilatorUids.add(staff.uid);
-                                      } else {
-                                        _selectedInvigilatorUids.remove(
-                                          staff.uid,
-                                        );
-                                      }
-                                    });
-                                  },
-                          );
-                        },
-                      ),
+                    return CheckboxListTile(
+                      dense: true,
+                      value: selected,
+                      title: Text(staff.fullName),
+                      subtitle: Text('Staff ID: ${staff.staffId}'),
+                      onChanged: isBusy
+                          ? null
+                          : (checked) {
+                              setState(() {
+                                if (checked == true) {
+                                  _selectedInvigilatorUids.add(staff.uid);
+                                } else {
+                                  _selectedInvigilatorUids.remove(staff.uid);
+                                }
+                              });
+                            },
                     );
                   },
                 ),
+              );
+            },
+          ),
 
-                if (_errorMessage != null) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _errorMessage!,
-                      style: TextStyle(
-                        color: Colors.red.shade800,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _errorMessage!,
+                style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+              ),
             ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: isBusy ? null : _cancelCreation,
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: isBusy ? null : _createHallAndSession,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0F172A),
-              foregroundColor: Colors.white,
-            ),
-            child: isBusy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text('Create Hall & Session'),
-          ),
+          ],
         ],
       ),
+    );
+
+    final cancelButton = TextButton(
+      onPressed: isBusy ? null : _cancelCreation,
+      child: const Text('Cancel'),
+    );
+
+    final createButton = ElevatedButton(
+      onPressed: isBusy ? null : _createHallAndSession,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: const Color(0xFF0F172A),
+        foregroundColor: Colors.white,
+      ),
+      child: isBusy
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
+              ),
+            )
+          : const Text('Create Hall & Session'),
+    );
+
+    const title = Text(
+      'Add Hall & Exam Session',
+      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+    );
+
+    return PopScope(
+      canPop: _allowDismiss || (!hallAlreadyCreated && !isBusy),
+      // A centred dialog leaves almost no room for the form in landscape.
+      child: isShortScreen(context)
+          ? Dialog.fullscreen(
+              child: Scaffold(
+                appBar: AppBar(
+                  automaticallyImplyLeading: false,
+                  title: title,
+                  actions: [
+                    cancelButton,
+                    const SizedBox(width: 8),
+                    createButton,
+                    const SizedBox(width: 12),
+                  ],
+                ),
+                body: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+                    child: form,
+                  ),
+                ),
+              ),
+            )
+          : AlertDialog(
+              title: title,
+              content: SizedBox(width: 440, child: form),
+              actions: [cancelButton, createButton],
+            ),
     );
   }
 }
