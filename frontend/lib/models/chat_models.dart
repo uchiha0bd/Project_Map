@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum ChatMessageType { text, alert }
+enum ChatMessageType { text, alert, sos }
 
 DateTime? _asDate(dynamic value) {
   if (value is Timestamp) return value.toDate();
@@ -47,6 +47,7 @@ class ChatMessage {
   });
 
   bool get isAlert => type == ChatMessageType.alert;
+  bool get isSOS => type == ChatMessageType.sos;
 
   factory ChatMessage.fromMap(
     String id,
@@ -59,7 +60,11 @@ class ChatMessage {
       senderName: data['senderName'] as String? ?? 'Unknown',
       senderRole: data['senderRole'] as String? ?? 'invigilator',
       text: data['text'] as String? ?? '',
-      type: data['type'] == 'alert' ? ChatMessageType.alert : ChatMessageType.text,
+      type: data['type'] == 'alert'
+          ? ChatMessageType.alert
+          : data['type'] == 'sos'
+          ? ChatMessageType.sos
+          : ChatMessageType.text,
       // The server timestamp is null for a moment on the sending phone.
       createdAt: _asDate(data['createdAt']) ?? DateTime.now(),
       pending: pending,
@@ -107,12 +112,17 @@ class ChatThread {
     required String invigilatorName,
     required String hallId,
   }) {
-    return ChatThread(chatId: chatId, invigilatorName: invigilatorName, hallId: hallId);
+    return ChatThread(
+      chatId: chatId,
+      invigilatorName: invigilatorName,
+      hallId: hallId,
+    );
   }
 
   bool get hasMessages => lastMessageAt != null || lastMessage.isNotEmpty;
 
-  int unreadFor(String role) => role == 'chief' ? unreadForChief : unreadForInvigilator;
+  int unreadFor(String role) =>
+      role == 'chief' ? unreadForChief : unreadForInvigilator;
 
   ChatThread copyWith({String? invigilatorName, String? hallId}) {
     return ChatThread(
@@ -137,7 +147,8 @@ class ChatThread {
       lastMessageAt: _asDate(data['lastMessageAt']),
       lastSenderRole: data['lastSenderRole'] as String? ?? '',
       unreadForChief: (data['unreadForChief'] as num?)?.toInt() ?? 0,
-      unreadForInvigilator: (data['unreadForInvigilator'] as num?)?.toInt() ?? 0,
+      unreadForInvigilator:
+          (data['unreadForInvigilator'] as num?)?.toInt() ?? 0,
       hasActiveAlert: data['hasActiveAlert'] as bool? ?? false,
     );
   }

@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/foundation.dart';
+
 import '../models/chat_models.dart';
 import '../models/hall_model.dart';
 import '../models/trip_model.dart';
@@ -34,33 +36,27 @@ class ChatViewModel extends ChangeNotifier {
 
   /// Starts listening for the signed-in user. Safe to call again for the same user.
   void start(UserModel user) {
-    if (_user?.uid == user.uid && _user?.role == user.role && _threadsSub != null) return;
+    if (_user?.uid == user.uid &&
+        _user?.role == user.role &&
+        _threadsSub != null)
+      return;
     stop();
     _user = user;
 
     if (user.role == 'chief') {
-      _threadsSub = _service.watchAllThreads().listen(
-        (threads) {
-          _threads = threads;
-          notifyListeners();
-        },
-        onError: _onError,
-      );
-      _invigilatorsSub = _service.watchInvigilators().listen(
-        (users) {
-          _invigilators = users;
-          notifyListeners();
-        },
-        onError: _onError,
-      );
+      _threadsSub = _service.watchAllThreads().listen((threads) {
+        _threads = threads;
+        notifyListeners();
+      }, onError: _onError);
+      _invigilatorsSub = _service.watchInvigilators().listen((users) {
+        _invigilators = users;
+        notifyListeners();
+      }, onError: _onError);
     } else {
-      _threadsSub = _service.watchThread(user.uid).listen(
-        (thread) {
-          _threads = thread == null ? [] : [thread];
-          notifyListeners();
-        },
-        onError: _onError,
-      );
+      _threadsSub = _service.watchThread(user.uid).listen((thread) {
+        _threads = thread == null ? [] : [thread];
+        notifyListeners();
+      }, onError: _onError);
     }
     notifyListeners();
   }
@@ -114,14 +110,21 @@ class ChatViewModel extends ChangeNotifier {
       final existing = byId.remove(u.uid);
       result.add(
         existing == null
-            ? ChatThread.empty(chatId: u.uid, invigilatorName: u.fullName, hallId: u.hallId)
+            ? ChatThread.empty(
+                chatId: u.uid,
+                invigilatorName: u.fullName,
+                hallId: u.hallId,
+              )
             : existing.copyWith(invigilatorName: u.fullName, hallId: u.hallId),
       );
     }
-    result.addAll(byId.values); // conversations whose user profile we can't read
+    result.addAll(
+      byId.values,
+    ); // conversations whose user profile we can't read
 
     result.sort((a, b) {
-      if (a.hasActiveAlert != b.hasActiveAlert) return a.hasActiveAlert ? -1 : 1;
+      if (a.hasActiveAlert != b.hasActiveAlert)
+        return a.hasActiveAlert ? -1 : 1;
       final at = a.lastMessageAt;
       final bt = b.lastMessageAt;
       if (at != null && bt != null) return bt.compareTo(at);
@@ -146,14 +149,16 @@ class ChatViewModel extends ChangeNotifier {
     return _threads.fold<int>(0, (sum, t) => sum + t.unreadFor(user.role));
   }
 
-  Stream<List<ChatMessage>> watchMessages(String chatId) => _service.watchMessages(chatId);
+  Stream<List<ChatMessage>> watchMessages(String chatId) =>
+      _service.watchMessages(chatId);
 
   /// The hall an invigilator is responsible for.
   static HallModel? hallFor(DashboardViewModel dash, ChatThread thread) {
     final byId = dash.hallById(thread.hallId);
     if (byId != null) return byId;
     for (final h in dash.halls) {
-      if (h.invigilatorName.trim().toLowerCase() == thread.invigilatorName.trim().toLowerCase()) {
+      if (h.invigilatorName.trim().toLowerCase() ==
+          thread.invigilatorName.trim().toLowerCase()) {
         return h;
       }
     }
@@ -167,6 +172,21 @@ class ChatViewModel extends ChangeNotifier {
     final text = rawText.trim();
     if (user == null || text.isEmpty) return Future.value();
     return _service.send(thread: thread, sender: user, text: text);
+  }
+
+  Future<void> sendSOS({required ChatThread thread, required String text}) {
+    final user = _user;
+
+    if (user == null || user.role != 'invigilator' || text.trim().isEmpty) {
+      return Future.value();
+    }
+
+    return _service.send(
+      thread: thread,
+      sender: user,
+      text: text.trim(),
+      sos: true,
+    );
   }
 
   /// Chief only: sends an alert that carries the overdue trip's details.
@@ -188,7 +208,9 @@ class ChatViewModel extends ChangeNotifier {
         'tripId': trip.id,
         'matric': trip.matric,
         'hallName': hallName,
-        'departedAt': trip.startedAt == null ? null : Timestamp.fromDate(trip.startedAt!),
+        'departedAt': trip.startedAt == null
+            ? null
+            : Timestamp.fromDate(trip.startedAt!),
         'elapsedSeconds': elapsed.inSeconds,
         'limitSeconds': limit.inSeconds,
       },

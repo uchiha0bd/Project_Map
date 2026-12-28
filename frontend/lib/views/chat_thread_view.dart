@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../utils/layout.dart';
+
 import 'package:provider/provider.dart';
 
 import '../models/chat_models.dart';
@@ -201,7 +203,12 @@ class _ChatThreadViewState extends State<ChatThreadView> {
                     // On short screens the alerts scroll with the messages.
                     if (short && showOverdue)
                       _overduePanel(
-                          thread, overdueTrips, messages, dash, hallName),
+                        thread,
+                        overdueTrips,
+                        messages,
+                        dash,
+                        hallName,
+                      ),
                   ],
                 ),
               ),
@@ -276,6 +283,8 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           padding: const EdgeInsets.only(bottom: 10),
           child: m.isAlert
               ? _alertBubble(m, thread)
+              : m.isSOS
+              ? _sosBubble(m)
               : _textBubble(m, m.senderUid == myUid),
         ),
       );
@@ -376,6 +385,53 @@ class _ChatThreadViewState extends State<ChatThreadView> {
           ),
           Text(
             m.pending ? 'Sending…' : 'Delivered to ${thread.invigilatorName}',
+            style: TextStyle(fontSize: 10, color: red),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sosBubble(ChatMessage m) {
+    final red = Colors.red[900]!;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.red.shade300, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.sos, color: red, size: 22),
+              const SizedBox(width: 8),
+              Text(
+                'EMERGENCY SOS',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: red,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            m.text,
+            style: const TextStyle(fontSize: 14, color: Colors.black87),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${m.senderName} · ${formatClock(m.createdAt)}',
+            style: TextStyle(fontSize: 11, color: red),
+          ),
+          Text(
+            m.pending ? 'Sending…' : 'Emergency message delivered',
             style: TextStyle(fontSize: 10, color: red),
           ),
         ],

@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:flutter/services.dart';
+
+import '../viewmodels/chat_viewmodel.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -31,9 +36,60 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
 
   final Set<String> _alertedOverdueTripIds = {};
   bool _isOverdueDialogOpen = false;
+  StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
+  DateTime? _lastShakeTime;
+  bool _isSOSDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _accelerometerSubscription = accelerometerEventStream().listen(
+      _handleAccelerometerEvent,
+      onError: (error) {
+        debugPrint('Accelerometer error: $error');
+      },
+    );
+  }
+
+  void _handleAccelerometerEvent(AccelerometerEvent event) {
+    // Detect a strong shake (magnitude squared threshold: 1000).
+    final magnitudeSquared =
+        event.x * event.x + event.y * event.y + event.z * event.z;
+
+    if (magnitudeSquared < 1000) return;
+
+    // Prevent repeated triggers within 5 seconds.
+    final now = DateTime.now();
+
+    if (_lastShakeTime != null &&
+        now.difference(_lastShakeTime!) < const Duration(seconds: 5)) {
+      return;
+    }
+
+    final user = context.read<AuthViewModel>().currentUser;
+
+    if (user == null || user.role != 'invigilator') return;
+
+    final dash = context.read<DashboardViewModel>();
+
+    if (dash.halls.isEmpty) return;
+
+    final hall =
+        dash.hallById(_selectedHallId ?? user.hallId) ?? dash.halls.first;
+
+    _lastShakeTime = now;
+
+    _openSOSConfirmation(
+      invigilatorUid: user.uid,
+      invigilatorName: user.fullName,
+      hallName: hall.name,
+    );
+  }
 
   @override
   void dispose() {
+    _accelerometerSubscription?.cancel();
     _matricController.dispose();
     super.dispose();
   }
@@ -175,6 +231,147 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         const SnackBar(
           content: Text('Dashboard synchronized.'),
           duration: Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openSOSConfirmation({
+    required String invigilatorUid,
+    required String invigilatorName,
+    required String hallName,
+  }) async {
+    if (_isSOSDialogOpen) {
+      return;
+    }
+
+    _isSOSDialogOpen = true;
+
+    try {
+      await _confirmSOS(
+        invigilatorUid: invigilatorUid,
+        invigilatorName: invigilatorName,
+        hallName: hallName,
+      );
+    } finally {
+      _isSOSDialogOpen = false;
+    }
+  }
+
+  Future<void> _confirmSOS({
+    required String invigilatorUid,
+    required String invigilatorName,
+    required String hallName,
+  }) async {
+    const categories = [
+      'Medical emergency',
+      'Student missing / unaccounted for',
+      'Student washroom-trip incident',
+      'Assistance required',
+    ];
+
+    String selectedCategory = categories.first;
+
+    final category = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.sos, color: Colors.red),
+                  SizedBox(width: 8),
+                  Text('Emergency SOS'),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Select the emergency category:'),
+                  const SizedBox(height: 12),
+                  ...categories.map(
+                    (item) => RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(item, style: const TextStyle(fontSize: 13)),
+                      value: item,
+                      groupValue: selectedCategory,
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() {
+                            selectedCategory = value;
+                          });
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, selectedCategory),
+                  child: const Text('Send SOS'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || category == null) return;
+
+    HapticFeedback.heavyImpact();
+
+    final chat = context.read<ChatViewModel>();
+    final thread = chat.threadFor(invigilatorUid);
+
+    if (thread == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chat is not ready. Please try again.')),
+      );
+      return;
+    }
+
+    final timestamp = DateTime.now().toLocal();
+
+    final message = [
+      'EMERGENCY SOS',
+      'Category: $category',
+      'Invigilator: $invigilatorName',
+      'Hall: $hallName',
+      'Time: $timestamp',
+    ].join('\n');
+
+    try {
+      await chat.sendSOS(thread: thread, text: message);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Emergency SOS sent to Chief Supervisor.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to send SOS: $error'),
+          backgroundColor: Colors.red,
         ),
       );
     }
@@ -796,6 +993,34 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+
+              // Emergency SOS Button.
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: user == null
+                      ? null
+                      : () => _openSOSConfirmation(
+                          invigilatorUid: user.uid,
+                          invigilatorName: user.fullName,
+                          hallName: hall.name,
+                        ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red.shade700,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.sos),
+                  label: const Text(
+                    'EMERGENCY SOS',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
               const SizedBox(height: 20),
 
               // Active Trips Section.
@@ -1115,7 +1340,7 @@ class _OverdueAlertDialogState extends State<_OverdueAlertDialog> {
     final remaining = widget.dashboard.graceRemaining(widget.trip);
 
     return AlertDialog(
-        scrollable: true,
+      scrollable: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       icon: const Icon(
         Icons.warning_amber_rounded,

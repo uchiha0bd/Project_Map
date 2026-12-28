@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../models/chat_models.dart';
 import '../models/user_model.dart';
 
@@ -8,12 +9,14 @@ import '../models/user_model.dart';
 class ChatService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
+  CollectionReference<Map<String, dynamic>> get _chats =>
+      _db.collection('chats');
 
   Stream<List<ChatThread>> watchAllThreads() {
     return _chats.snapshots().map(
-          (snap) => snap.docs.map((d) => ChatThread.fromMap(d.id, d.data())).toList(),
-        );
+      (snap) =>
+          snap.docs.map((d) => ChatThread.fromMap(d.id, d.data())).toList(),
+    );
   }
 
   Stream<ChatThread?> watchThread(String chatId) {
@@ -28,7 +31,10 @@ class ChatService {
         .collection('users')
         .where('role', isEqualTo: 'invigilator')
         .snapshots()
-        .map((snap) => snap.docs.map((d) => UserModel.fromMap(d.data(), d.id)).toList());
+        .map(
+          (snap) =>
+              snap.docs.map((d) => UserModel.fromMap(d.data(), d.id)).toList(),
+        );
   }
 
   Stream<List<ChatMessage>> watchMessages(String chatId) {
@@ -39,7 +45,13 @@ class ChatService {
         .snapshots()
         .map(
           (snap) => snap.docs
-              .map((d) => ChatMessage.fromMap(d.id, d.data(), pending: d.metadata.hasPendingWrites))
+              .map(
+                (d) => ChatMessage.fromMap(
+                  d.id,
+                  d.data(),
+                  pending: d.metadata.hasPendingWrites,
+                ),
+              )
               .toList(),
         );
   }
@@ -50,12 +62,14 @@ class ChatService {
     required UserModel sender,
     required String text,
     Map<String, dynamic>? alert,
+    bool sos = false,
     String? preview,
   }) {
     final chatRef = _chats.doc(thread.chatId);
     final msgRef = chatRef.collection('messages').doc();
     final fromChief = sender.role == 'chief';
     final isAlert = alert != null;
+    final isSOS = sos;
 
     final batch = _db.batch();
     batch.set(msgRef, {
@@ -63,30 +77,30 @@ class ChatService {
       'senderName': sender.fullName,
       'senderRole': sender.role,
       'text': text,
-      'type': isAlert ? 'alert' : 'text',
+      'type': isAlert
+          ? 'alert'
+          : isSOS
+          ? 'sos'
+          : 'text',
       'createdAt': FieldValue.serverTimestamp(),
       if (alert != null) ...alert,
     });
-    batch.set(
-      chatRef,
-      {
-        'invigilatorUid': thread.chatId,
-        'invigilatorName': thread.invigilatorName,
-        'hallId': thread.hallId,
-        'lastMessage': preview ?? text,
-        'lastMessageAt': FieldValue.serverTimestamp(),
-        'lastSenderRole': sender.role,
-        // Only the *other* side gets an unread message.
-        if (fromChief)
-          'unreadForInvigilator': FieldValue.increment(1)
-        else
-          'unreadForChief': FieldValue.increment(1),
-        // An alert opens the "action required" state; the invigilator's reply closes it.
-        if (isAlert) 'hasActiveAlert': true,
-        if (!fromChief) 'hasActiveAlert': false,
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(chatRef, {
+      'invigilatorUid': thread.chatId,
+      'invigilatorName': thread.invigilatorName,
+      'hallId': thread.hallId,
+      'lastMessage': preview ?? text,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'lastSenderRole': sender.role,
+      // Only the *other* side gets an unread message.
+      if (fromChief)
+        'unreadForInvigilator': FieldValue.increment(1)
+      else
+        'unreadForChief': FieldValue.increment(1),
+      // An alert opens the "action required" state; the invigilator's reply closes it.
+      if (isAlert) 'hasActiveAlert': true,
+      if (!fromChief && !isSOS) 'hasActiveAlert': false,
+    }, SetOptions(merge: true));
     return batch.commit();
   }
 

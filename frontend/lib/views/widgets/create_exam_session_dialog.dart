@@ -453,35 +453,37 @@ class _CreateExamSessionDialogState extends State<CreateExamSessionDialog> {
                         border: Border.all(color: Colors.grey.shade300),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: invigilators.length,
-                        itemBuilder: (context, index) {
-                          final staff = invigilators[index];
-                          final selected = _selectedInvigilatorUids.contains(
-                            staff.uid,
-                          );
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: invigilators.map((staff) {
+                            final selected = _selectedInvigilatorUids.contains(
+                              staff.uid,
+                            );
 
-                          return CheckboxListTile(
-                            dense: true,
-                            value: selected,
-                            title: Text(staff.fullName),
-                            subtitle: Text('Staff ID: ${staff.staffId}'),
-                            onChanged: isBusy
-                                ? null
-                                : (checked) {
-                                    setState(() {
-                                      if (checked == true) {
-                                        _selectedInvigilatorUids.add(staff.uid);
-                                      } else {
-                                        _selectedInvigilatorUids.remove(
-                                          staff.uid,
-                                        );
-                                      }
-                                    });
-                                  },
-                          );
-                        },
+                            return CheckboxListTile(
+                              dense: true,
+                              value: selected,
+                              title: Text(staff.fullName),
+                              subtitle: Text('Staff ID: ${staff.staffId}'),
+                              onChanged: isBusy
+                                  ? null
+                                  : (checked) {
+                                      setState(() {
+                                        if (checked == true) {
+                                          _selectedInvigilatorUids.add(
+                                            staff.uid,
+                                          );
+                                        } else {
+                                          _selectedInvigilatorUids.remove(
+                                            staff.uid,
+                                          );
+                                        }
+                                      });
+                                    },
+                            );
+                          }).toList(),
+                        ),
                       ),
                     );
                   },
