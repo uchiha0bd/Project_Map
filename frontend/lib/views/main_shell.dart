@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import '../utils/layout.dart';
 import 'package:provider/provider.dart';
 
 import '../models/user_model.dart';
+import '../utils/layout.dart';
 import '../viewmodels/chat_viewmodel.dart';
 import 'chat_list_view.dart';
 import 'chat_thread_view.dart';
@@ -54,7 +54,7 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  // Convert the internal IndexedStack position into the visible tab index.
+  // Convert internal IndexedStack position into visible tab index.
   int get _selectedNavigationIndex {
     if (!_isChief && _index == _chatTab) {
       return 2;
@@ -63,7 +63,7 @@ class _MainShellState extends State<MainShell> {
     return _index;
   }
 
-  // Convert a visible navigation index into its internal page position.
+  // Convert visible navigation index into internal page position.
   void _onDestinationSelected(int visibleIndex) {
     setState(() {
       if (!_isChief && visibleIndex == 2) {
@@ -72,6 +72,26 @@ class _MainShellState extends State<MainShell> {
         _index = visibleIndex;
       }
     });
+  }
+
+  // Handle horizontal swipes between visible navigation tabs.
+  void _handleHorizontalSwipe(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+
+    // Ignore slow gestures to prevent accidental tab changes.
+    if (velocity.abs() < 300) return;
+
+    final currentIndex = _selectedNavigationIndex;
+    final lastIndex = _isChief ? 3 : 2;
+
+    // Swipe left moves forward; swipe right moves backward.
+    final nextIndex = (velocity < 0 ? currentIndex + 1 : currentIndex - 1)
+        .clamp(0, lastIndex)
+        .toInt();
+
+    if (nextIndex != currentIndex) {
+      _onDestinationSelected(nextIndex);
+    }
   }
 
   @override
@@ -142,34 +162,42 @@ class _MainShellState extends State<MainShell> {
               ),
               const VerticalDivider(width: 1),
             ],
+
             // The key keeps page state when the rail appears or disappears.
             Expanded(
               key: const ValueKey('shell-body'),
               child: MediaQuery.removePadding(
                 context: context,
                 removeLeft: useRail && !keyboardOpen,
-                child: IndexedStack(
-          index: _index,
-          children: [
-            _isChief
-                ? const ChiefDashboardView()
-                : const InvigilatorDashboardView(),
+                child: GestureDetector(
+                  onHorizontalDragEnd: _handleHorizontalSwipe,
+                  child: IndexedStack(
+                    index: _index,
+                    children: [
+                      _isChief
+                          ? const ChiefDashboardView()
+                          : const InvigilatorDashboardView(),
 
-            HistoryView(user: widget.user),
+                      HistoryView(user: widget.user),
 
-            // Summary is only available to Chief Supervisors.
-            _isChief ? SummaryView(user: widget.user) : const SizedBox.shrink(),
+                      // Summary is only available to Chief Supervisors.
+                      _isChief
+                          ? SummaryView(user: widget.user)
+                          : const SizedBox.shrink(),
 
-            // Only built while visible, so opening a conversation marks it read.
-            _index == _chatTab ? _chatPage() : const SizedBox.shrink(),
-          ],
-        ),
+                      // Only built while visible, so opening a conversation marks it read.
+                      _index == _chatTab
+                          ? _chatPage()
+                          : const SizedBox.shrink(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
         ),
 
-        // Hide the navigation bar while the keyboard is open.
+        // Hide the navigation bar while the keyboard is open or the rail is visible.
         bottomNavigationBar: keyboardOpen || useRail
             ? null
             : NavigationBar(
@@ -189,14 +217,12 @@ class _MainShellState extends State<MainShell> {
                     icon: Icon(Icons.history),
                     label: 'History',
                   ),
-
                   if (_isChief)
                     const NavigationDestination(
                       icon: Icon(Icons.bar_chart_outlined),
                       selectedIcon: Icon(Icons.bar_chart),
                       label: 'Summary',
                     ),
-
                   NavigationDestination(
                     icon: chatIcon(Icons.chat_bubble_outline),
                     selectedIcon: chatIcon(Icons.chat_bubble),
