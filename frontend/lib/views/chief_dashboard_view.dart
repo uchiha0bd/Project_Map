@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../utils/layout.dart';
-import '../models/trip_model.dart';
 import 'package:provider/provider.dart';
 
 import '../models/exam_session_model.dart';
@@ -525,8 +524,6 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
                 ),
               ),
             ],
-            if (MediaQuery.orientationOf(context) == Orientation.landscape)
-              _buildHallDetails(context, dash, hall),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -537,92 +534,6 @@ class _ChiefDashboardViewState extends State<ChiefDashboardView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// Extra hall information shown when the screen is wide (landscape).
-  Widget _buildHallDetails(
-    BuildContext context,
-    DashboardViewModel dash,
-    HallModel hall,
-  ) {
-    const limit = 5;
-    const muted = TextStyle(color: Colors.grey, fontSize: 12);
-    const heading = TextStyle(fontWeight: FontWeight.bold, fontSize: 13);
-
-    final sessions = context
-        .watch<ExamSessionViewModel>()
-        .sessions
-        .where(
-          (s) =>
-              s.hallId == hall.id && s.status != ExamSessionStatus.completed,
-        )
-        .toList()
-      ..sort((a, b) => a.startAt.compareTo(b.startAt));
-    final out = dash.activeTrips(hall.id);
-    final queue = dash.queue(hall.id);
-
-    String clock(DateTime t) => TimeOfDay.fromDateTime(t).format(context);
-    String person(TripModel t) =>
-        t.gender.isEmpty ? t.matric : '${t.matric} (${t.gender})';
-
-    Widget line(String left, String right, {Color? color}) => Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(left, style: const TextStyle(fontSize: 12))),
-          Text(right, style: TextStyle(fontSize: 12, color: color)),
-        ],
-      ),
-    );
-
-    Widget column(String title, List<Widget> rows) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: heading),
-          if (rows.isEmpty) const Text('None', style: muted),
-          ...rows.take(limit),
-          if (rows.length > limit)
-            Text('+${rows.length - limit} more in Inspect Hall', style: muted),
-        ],
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final s in sessions)
-            Text(
-              '${s.subject} · ${s.startAt.day}/${s.startAt.month} '
-              '${clock(s.startAt)} to ${clock(s.endAt)} · '
-              '${s.invigilatorUids.length} invigilator(s)',
-              style: muted,
-            ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              column('Students out (${out.length})', [
-                for (final t in out)
-                  line(
-                    person(t),
-                    '${DashboardViewModel.formatDuration(dash.elapsed(t))}'
-                    '${dash.isOverdue(t) ? ' overdue' : ''}',
-                    color: dash.isOverdue(t) ? Colors.red : Colors.green[800],
-                  ),
-              ]),
-              const SizedBox(width: 24),
-              column('Waiting queue (${queue.length})', [
-                for (var i = 0; i < queue.length; i++)
-                  line(person(queue[i]), '#${i + 1}'),
-              ]),
-            ],
-          ),
-        ],
       ),
     );
   }

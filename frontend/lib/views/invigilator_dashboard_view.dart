@@ -278,7 +278,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              scrollable: true,
               title: const Row(
                 children: [
                   Icon(Icons.sos, color: Colors.red),
@@ -542,629 +541,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         verifiedStudent.hasValidGender &&
         matricMatchesVerifiedStudent;
 
-    // The same sections feed both layouts, so they cannot drift apart.
-    final setupSection = <Widget>[
-      // Hall Selector Dropdown.
-      Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 4,
-        ),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.meeting_room_outlined,
-              color: Color(0xFF0F172A),
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            const Text(
-              'Hall:',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: hall.id,
-                  isExpanded: true,
-                  icon: const Icon(
-                    Icons.arrow_drop_down,
-                    color: Color(0xFF0F172A),
-                  ),
-                  items: dash.halls.map((h) {
-                    return DropdownMenuItem<String>(
-                      value: h.id,
-                      child: Text(
-                        h.name,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (newHallId) {
-                    if (newHallId != null &&
-                        newHallId != _selectedHallId) {
-                      setState(() {
-                        _selectedHallId = newHallId;
-                      });
-                    }
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-
-      // Capacity Pill.
-      Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 10,
-        ),
-        decoration: BoxDecoration(
-          color: isFull
-              ? const Color(0xFFFEF2F2)
-              : const Color(0xFFECFDF5),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isFull
-                ? const Color(0xFFFECACA)
-                : const Color(0xFFA7F3D0),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isFull ? Icons.warning_amber : Icons.check_circle_outline,
-              size: 18,
-              color: isFull ? Colors.red : Colors.green,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                isFull
-                    ? 'Capacity: ${active.length}/${hall.maxCapacity} '
-                          '(HALL FULL - Trips will queue)'
-                    : 'Capacity: ${active.length}/${hall.maxCapacity} '
-                          '(${hall.maxCapacity - active.length} slot available)',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isFull ? Colors.red[800] : Colors.green[800],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 8),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Text(
-          'Male: ${dash.activeGenderCount(hall.id, 'male')}/2'
-          '   •   Female: ${dash.activeGenderCount(hall.id, 'female')}/2',
-          style: const TextStyle(
-            fontSize: 12,
-            color: Colors.blueGrey,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      const SizedBox(height: 16),
-
-      // Trip Request Card.
-      Card(
-        elevation: 0,
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Start a washroom trip (${hall.name})',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Scan student QR or enter a matric number.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 14),
-
-              // Scan Student QR Button.
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton.icon(
-                  onPressed: _openCameraScanner,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(
-                      color: Color(0xFF0F172A),
-                      width: 1.5,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  icon: const Icon(
-                    Icons.qr_code_scanner,
-                    color: Color(0xFF0F172A),
-                  ),
-                  label: const Text(
-                    'Scan Student QR',
-                    style: TextStyle(
-                      color: Color(0xFF0F172A),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Matric Number Input Field.
-              TextField(
-                controller: _matricController,
-                textCapitalization: TextCapitalization.characters,
-                onChanged: (value) {
-                  final student = _identifiedStudent;
-                  if (student != null &&
-                      student.matricNumber.toUpperCase() !=
-                          value.trim().toUpperCase()) {
-                    setState(() => _identifiedStudent = null);
-                  }
-                },
-                onSubmitted: (val) => _lookupStudent(val),
-                decoration: InputDecoration(
-                  labelText: 'Matric Number',
-                  hintText: 'e.g. B23CS1001',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Verify from Cloud Registry',
-                        icon: const Icon(
-                          Icons.search,
-                          color: Color(0xFF0F172A),
-                        ),
-                        onPressed: () =>
-                            _lookupStudent(_matricController.text),
-                      ),
-                      IconButton(
-                        tooltip: 'Student History',
-                        icon: const Icon(
-                          Icons.history,
-                          color: Colors.grey,
-                        ),
-                        onPressed: () => showHistorySheet(
-                          context,
-                          _matricController.text,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Live Search Indicator.
-              if (_isSearchingStudent)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        Text(
-                          'Verifying student from Cloud Registry...',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-              // Student Identification Preview Card.
-              if (_identifiedStudent != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFBBF7D0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.check_circle,
-                                size: 16,
-                                color: Color(0xFF16A34A),
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'Verified Student',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF16A34A),
-                                ),
-                              ),
-                            ],
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.close,
-                              size: 16,
-                              color: Colors.grey,
-                            ),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
-                            onPressed: () {
-                              setState(() {
-                                _identifiedStudent = null;
-                                _matricController.clear();
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _identifiedStudent!.fullName,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Text(
-                            'Matric: ${_identifiedStudent!.matricNumber}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _identifiedStudent!.isMale
-                                  ? const Color(0xFFDBEAFE)
-                                  : const Color(0xFFFCE7F3),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              _identifiedStudent!.gender,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: _identifiedStudent!.isMale
-                                    ? const Color(0xFF1E40AF)
-                                    : const Color(0xFF9D174D),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 14),
-
-              // Submit Action Button.
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: ElevatedButton(
-                  onPressed: canStartTrip
-                      ? () => _handleStart(
-                          hall.id,
-                          activeSession!.id,
-                          activeSession.allowedTripMinutes,
-                        )
-                      : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0F172A),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: Text(
-                    sessionVM.isLoading
-                        ? 'Loading Exam Session...'
-                        : !hasExactlyOneSession
-                        ? matchingSessions.isEmpty
-                              ? 'No Active Exam Session'
-                              : 'Multiple Active Sessions Found'
-                        : requiresQueue
-                        ? 'Put in Queue (#$genderQueuePosition)'
-                        : 'Start Timer',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 12),
-
-    ];
-
-    final sosSection = <Widget>[
-      // Emergency SOS Button.
-      SizedBox(
-        width: double.infinity,
-        height: 50,
-        child: ElevatedButton.icon(
-          onPressed: user == null
-              ? null
-              : () => _openSOSConfirmation(
-                  invigilatorUid: user.uid,
-                  invigilatorName: user.fullName,
-                  hallName: hall.name,
-                ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red.shade700,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-          icon: const Icon(Icons.sos),
-          label: const Text(
-            'EMERGENCY SOS',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-      ),
-      const SizedBox(height: 20),
-
-    ];
-
-    final activeSection = <Widget>[
-      // Active Trips Section.
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'Active trips',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          Text(
-            '${active.length} students out',
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-        ],
-      ),
-      const SizedBox(height: 10),
-
-      if (active.isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Center(
-            child: Text(
-              'No students outside this hall.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          ),
-        )
-      else
-        ...active.map(
-          (trip) => _buildTripCard(
-            trip: trip,
-            time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
-            isOverdue: dash.isOverdue(trip),
-            isTimedOut: false,
-            onReturn: () =>
-                context.read<DashboardViewModel>().returnTrip(trip.id),
-          ),
-        ),
-
-      // Timed-out Trips Section.
-      if (timedOut.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Timed-out trips',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Colors.red,
-              ),
-            ),
-            Text(
-              '${timedOut.length} awaiting confirmation',
-              style: const TextStyle(fontSize: 12, color: Colors.red),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        ...timedOut.map(
-          (trip) => _buildTripCard(
-            trip: trip,
-            time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
-            isOverdue: true,
-            isTimedOut: true,
-            onReturn: () =>
-                context.read<DashboardViewModel>().returnTrip(trip.id),
-          ),
-        ),
-      ],
-
-    ];
-
-    final queueSection = <Widget>[
-      // Queue Section.
-      if (queue.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Waiting queue (${queue.length})',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Hall: ${hall.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: Colors.grey),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              for (var i = 0; i < queue.length; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 12,
-                        backgroundColor: const Color(0xFFFEF3C7),
-                        child: Text(
-                          '${i + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.amber[900],
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '${queue[i].matric}  •  ${queue[i].gender.isEmpty ? 'Gender unknown' : queue[i].gender}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (context
-                          .read<DashboardViewModel>()
-                          .canApproveQueuedTrip(hall.id, queue[i].id))
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ElevatedButton(
-                            onPressed: () => context
-                                .read<DashboardViewModel>()
-                                .approveQueuedTrip(
-                                  hall.id,
-                                  queue[i].id,
-                                ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green[700],
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 0,
-                              ),
-                              minimumSize: const Size(60, 28),
-                            ),
-                            child: const Text(
-                              'Approve',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ),
-                      IconButton(
-                        tooltip: 'Remove from queue',
-                        icon: const Icon(
-                          Icons.close,
-                          size: 18,
-                          color: Colors.grey,
-                        ),
-                        onPressed: () => context
-                            .read<DashboardViewModel>()
-                            .cancelQueued(queue[i].id),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    ];
-
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -1207,57 +583,626 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           ),
         ],
       ),
-      body: OrientationBuilder(
-        builder: (context, orientation) => LayoutBuilder(
-          builder: (context, constraints) {
-            // Two panes need landscape and enough width for both.
-            final dualPane =
-                orientation == Orientation.landscape &&
-                constraints.maxWidth >= 560;
-
-            if (!dualPane) {
-              return _buildPane('single', [
-                ...setupSection,
-                ...sosSection,
-                ...activeSection,
-                ...queueSection,
-              ]);
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _buildPane('master', [
-                    ...setupSection,
-                    ...queueSection,
-                  ]),
+      body: RefreshIndicator(
+        onRefresh: _refreshData,
+        color: const Color(0xFF0F172A),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Hall Selector Dropdown.
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: _buildPane('detail', [
-                  ...sosSection,
-                  ...activeSection,
-                ])),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.meeting_room_outlined,
+                      color: Color(0xFF0F172A),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Hall:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: hall.id,
+                          isExpanded: true,
+                          icon: const Icon(
+                            Icons.arrow_drop_down,
+                            color: Color(0xFF0F172A),
+                          ),
+                          items: dash.halls.map((h) {
+                            return DropdownMenuItem<String>(
+                              value: h.id,
+                              child: Text(
+                                h.name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (newHallId) {
+                            if (newHallId != null &&
+                                newHallId != _selectedHallId) {
+                              setState(() {
+                                _selectedHallId = newHallId;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
 
-  /// One independently scrolling column with pull-to-refresh.
-  Widget _buildPane(String name, List<Widget> children) {
-    return RefreshIndicator(
-      onRefresh: _refreshData,
-      color: const Color(0xFF0F172A),
-      child: SingleChildScrollView(
-        key: PageStorageKey(name),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: children,
+              // Capacity Pill.
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isFull
+                      ? const Color(0xFFFEF2F2)
+                      : const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isFull
+                        ? const Color(0xFFFECACA)
+                        : const Color(0xFFA7F3D0),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isFull ? Icons.warning_amber : Icons.check_circle_outline,
+                      size: 18,
+                      color: isFull ? Colors.red : Colors.green,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isFull
+                            ? 'Capacity: ${active.length}/${hall.maxCapacity} '
+                                  '(HALL FULL - Trips will queue)'
+                            : 'Capacity: ${active.length}/${hall.maxCapacity} '
+                                  '(${hall.maxCapacity - active.length} slot available)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isFull ? Colors.red[800] : Colors.green[800],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  'Male: ${dash.activeGenderCount(hall.id, 'male')}/2'
+                  '   •   Female: ${dash.activeGenderCount(hall.id, 'female')}/2',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.blueGrey,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Trip Request Card.
+              Card(
+                elevation: 0,
+                color: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Start a washroom trip (${hall.name})',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Scan student QR or enter a matric number.',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Scan Student QR Button.
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: _openCameraScanner,
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(
+                              color: Color(0xFF0F172A),
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.qr_code_scanner,
+                            color: Color(0xFF0F172A),
+                          ),
+                          label: const Text(
+                            'Scan Student QR',
+                            style: TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Matric Number Input Field.
+                      TextField(
+                        controller: _matricController,
+                        textCapitalization: TextCapitalization.characters,
+                        onChanged: (value) {
+                          final student = _identifiedStudent;
+                          if (student != null &&
+                              student.matricNumber.toUpperCase() !=
+                                  value.trim().toUpperCase()) {
+                            setState(() => _identifiedStudent = null);
+                          }
+                        },
+                        onSubmitted: (val) => _lookupStudent(val),
+                        decoration: InputDecoration(
+                          labelText: 'Matric Number',
+                          hintText: 'e.g. B23CS1001',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Verify from Cloud Registry',
+                                icon: const Icon(
+                                  Icons.search,
+                                  color: Color(0xFF0F172A),
+                                ),
+                                onPressed: () =>
+                                    _lookupStudent(_matricController.text),
+                              ),
+                              IconButton(
+                                tooltip: 'Student History',
+                                icon: const Icon(
+                                  Icons.history,
+                                  color: Colors.grey,
+                                ),
+                                onPressed: () => showHistorySheet(
+                                  context,
+                                  _matricController.text,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Live Search Indicator.
+                      if (_isSearchingStudent)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text(
+                                  'Verifying student from Cloud Registry...',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                      // Student Identification Preview Card.
+                      if (_identifiedStudent != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFBBF7D0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.check_circle,
+                                        size: 16,
+                                        color: Color(0xFF16A34A),
+                                      ),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Verified Student',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF16A34A),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.close,
+                                      size: 16,
+                                      color: Colors.grey,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    onPressed: () {
+                                      setState(() {
+                                        _identifiedStudent = null;
+                                        _matricController.clear();
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _identifiedStudent!.fullName,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1E293B),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Matric: ${_identifiedStudent!.matricNumber}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _identifiedStudent!.isMale
+                                          ? const Color(0xFFDBEAFE)
+                                          : const Color(0xFFFCE7F3),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      _identifiedStudent!.gender,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: _identifiedStudent!.isMale
+                                            ? const Color(0xFF1E40AF)
+                                            : const Color(0xFF9D174D),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 14),
+
+                      // Submit Action Button.
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton(
+                          onPressed: canStartTrip
+                              ? () => _handleStart(
+                                  hall.id,
+                                  activeSession!.id,
+                                  activeSession.allowedTripMinutes,
+                                )
+                              : null,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F172A),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: Text(
+                            sessionVM.isLoading
+                                ? 'Loading Exam Session...'
+                                : !hasExactlyOneSession
+                                ? matchingSessions.isEmpty
+                                      ? 'No Active Exam Session'
+                                      : 'Multiple Active Sessions Found'
+                                : requiresQueue
+                                ? 'Put in Queue (#$genderQueuePosition)'
+                                : 'Start Timer',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Emergency SOS Button.
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  onPressed: user == null
+                      ? null
+                      : () => _openSOSConfirmation(
+                          invigilatorUid: user.uid,
+                          invigilatorName: user.fullName,
+                          hallName: hall.name,
+                        ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red.shade700,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.sos),
+                  label: const Text(
+                    'EMERGENCY SOS',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Active Trips Section.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Active trips',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '${active.length} students out',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              if (active.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: Text(
+                      'No students outside this hall.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ),
+                )
+              else
+                ...active.map(
+                  (trip) => _buildTripCard(
+                    trip: trip,
+                    time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
+                    isOverdue: dash.isOverdue(trip),
+                    isTimedOut: false,
+                    onReturn: () =>
+                        context.read<DashboardViewModel>().returnTrip(trip.id),
+                  ),
+                ),
+
+              // Timed-out Trips Section.
+              if (timedOut.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Timed-out trips',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.red,
+                      ),
+                    ),
+                    Text(
+                      '${timedOut.length} awaiting confirmation',
+                      style: const TextStyle(fontSize: 12, color: Colors.red),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ...timedOut.map(
+                  (trip) => _buildTripCard(
+                    trip: trip,
+                    time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
+                    isOverdue: true,
+                    isTimedOut: true,
+                    onReturn: () =>
+                        context.read<DashboardViewModel>().returnTrip(trip.id),
+                  ),
+                ),
+              ],
+
+              // Queue Section.
+              if (queue.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Waiting queue (${queue.length})',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Hall: ${hall.name}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      for (var i = 0; i < queue.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 12,
+                                backgroundColor: const Color(0xFFFEF3C7),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.amber[900],
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${queue[i].matric}  •  ${queue[i].gender.isEmpty ? 'Gender unknown' : queue[i].gender}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (context
+                                  .read<DashboardViewModel>()
+                                  .canApproveQueuedTrip(hall.id, queue[i].id))
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ElevatedButton(
+                                    onPressed: () => context
+                                        .read<DashboardViewModel>()
+                                        .approveQueuedTrip(
+                                          hall.id,
+                                          queue[i].id,
+                                        ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.green[700],
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 0,
+                                      ),
+                                      minimumSize: const Size(60, 28),
+                                    ),
+                                    child: const Text(
+                                      'Approve',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              IconButton(
+                                tooltip: 'Remove from queue',
+                                icon: const Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color: Colors.grey,
+                                ),
+                                onPressed: () => context
+                                    .read<DashboardViewModel>()
+                                    .cancelQueued(queue[i].id),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
