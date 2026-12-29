@@ -56,7 +56,7 @@ class DashboardViewModel extends ChangeNotifier {
 
       _reconcileExpiredTrips();
 
-      if (_trips.any((t) => t.status == TripStatus.active)) {
+      if (_trips.any((t) => t.status == TripStatus.active && !t.isPaused)) {
         notifyListeners();
       }
     });
@@ -120,6 +120,9 @@ class DashboardViewModel extends ChangeNotifier {
                   timedOutAt: _parseDate(data['timedOutAt']),
                   allowedTripMinutes:
                       (data['allowedTripMinutes'] as num?)?.toInt() ?? 10,
+                  isPaused: data['isPaused'] as bool? ?? false,
+                  pausedAt: _parseDate(data['pausedAt']),
+                  pausedSeconds: (data['pausedSeconds'] as num?)?.toInt() ?? 0,
                 );
               }).toList();
 
@@ -165,10 +168,11 @@ class DashboardViewModel extends ChangeNotifier {
 
   DateTime? _timeoutDeadline(TripModel trip) {
     final startedAt = trip.startedAt;
-    if (startedAt == null) return null;
+    if (startedAt == null || trip.isPaused) return null;
 
     return startedAt
         .add(Duration(minutes: trip.allowedTripMinutes))
+        .add(Duration(seconds: trip.pausedSeconds))
         .add(gracePeriod);
   }
 
@@ -176,7 +180,7 @@ class DashboardViewModel extends ChangeNotifier {
     final now = DateTime.now();
 
     final expiredTrips = _trips.where((trip) {
-      if (trip.status != TripStatus.active) return false;
+      if (trip.status != TripStatus.active || trip.isPaused) return false;
 
       final deadline = _timeoutDeadline(trip);
       return deadline != null && !now.isBefore(deadline);
@@ -229,7 +233,7 @@ class DashboardViewModel extends ChangeNotifier {
         if (!snapshot.exists) return;
 
         final data = snapshot.data();
-        if (data?['status'] != 'active') return;
+        if (data?['status'] != 'active' || data?['isPaused'] == true) return;
 
         transaction.update(ref, {
           'status': 'timedOut',
@@ -272,6 +276,37 @@ class DashboardViewModel extends ChangeNotifier {
     });
 
     return docRef.id;
+  }
+
+  /// Updates an existing hall's name and max capacity (via Long-Press Venue Edit).
+  Future<void> updateHall({
+    required String hallId,
+    required String name,
+    required int maxCapacity,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty || maxCapacity <= 0) return;
+
+    final index = _halls.indexWhere((h) => h.id == hallId);
+    if (index != -1) {
+      _halls[index] = HallModel(
+        id: hallId,
+        name: trimmedName,
+        maxCapacity: maxCapacity,
+      );
+      notifyListeners();
+    }
+
+    final firestore = _firestore;
+    if (firestore == null || hallId.startsWith('local_')) return;
+
+    await firestore
+        .collection('halls')
+        .doc(hallId)
+        .update({'name': trimmedName, 'maxCapacity': maxCapacity})
+        .catchError((err) {
+          debugPrint('Failed to update hall in Firestore: $err');
+        });
   }
 
   Future<void> deleteHall(String hallId) async {
@@ -491,8 +526,6 @@ class DashboardViewModel extends ChangeNotifier {
       return StartTripResult.invalidGender;
     }
 
-    // A timed-out student must be physically confirmed as returned
-    // before another trip can be started.
     final alreadyOut = _trips.any(
       (t) =>
           t.matric == matric &&
@@ -527,6 +560,9 @@ class DashboardViewModel extends ChangeNotifier {
       queuedAt: now,
       startedAt: full ? null : now,
       allowedTripMinutes: allowedTripMinutes,
+      isPaused: false,
+      pausedAt: null,
+      pausedSeconds: 0,
     );
 
     _trips.add(newTrip);
@@ -545,6 +581,9 @@ class DashboardViewModel extends ChangeNotifier {
         'returnedAt': null,
         'timedOutAt': null,
         'allowedTripMinutes': allowedTripMinutes,
+        'isPaused': false,
+        'pausedAt': null,
+        'pausedSeconds': 0,
       };
 
       docRef.set(tripData).catchError((err) {
@@ -555,8 +594,92 @@ class DashboardViewModel extends ChangeNotifier {
     return full ? StartTripResult.queued : StartTripResult.started;
   }
 
+  /// Human Intervention: Pause or Resume an active student trip timer.
+  void togglePauseTrip(String tripId) {
+    final index = _trips.indexWhere((t) => t.id == tripId);
+    if (index == -1) return;
+
+    final current = _trips[index];
+    if (current.status != TripStatus.active) return;
+
+    final now = DateTime.now();
+    _now = now;
+
+    if (!current.isPaused) {
+      // Pause timer
+      _update(tripId, (t) => t.copyWith(isPaused: true, pausedAt: now));
+
+      final firestore = _firestore;
+      if (firestore != null && !tripId.startsWith('local_')) {
+        firestore
+            .collection('trips')
+            .doc(tripId)
+            .update({'isPaused': true, 'pausedAt': now.toIso8601String()})
+            .catchError((err) {
+              debugPrint('Failed to pause trip in Firestore: $err');
+            });
+      }
+    } else {
+      // Resume timer and accumulate paused seconds
+      final extraSeconds = current.pausedAt != null
+          ? now.difference(current.pausedAt!).inSeconds
+          : 0;
+      final newPausedSeconds =
+          current.pausedSeconds + (extraSeconds > 0 ? extraSeconds : 0);
+
+      _update(
+        tripId,
+        (t) => t.copyWith(
+          isPaused: false,
+          clearPausedAt: true,
+          pausedSeconds: newPausedSeconds,
+        ),
+      );
+
+      final firestore = _firestore;
+      if (firestore != null && !tripId.startsWith('local_')) {
+        firestore
+            .collection('trips')
+            .doc(tripId)
+            .update({
+              'isPaused': false,
+              'pausedAt': null,
+              'pausedSeconds': newPausedSeconds,
+            })
+            .catchError((err) {
+              debugPrint('Failed to resume trip in Firestore: $err');
+            });
+      }
+    }
+  }
+
+  /// Human Intervention: Extend an active trip's allowed limit (e.g. +2 mins).
+  void extendTrip(String tripId, {int extraMinutes = 2}) {
+    final index = _trips.indexWhere((t) => t.id == tripId);
+    if (index == -1) return;
+
+    final current = _trips[index];
+    if (current.status != TripStatus.active) return;
+
+    final newLimit = current.allowedTripMinutes + extraMinutes;
+
+    _update(tripId, (t) => t.copyWith(allowedTripMinutes: newLimit));
+
+    final firestore = _firestore;
+    if (firestore != null && !tripId.startsWith('local_')) {
+      firestore
+          .collection('trips')
+          .doc(tripId)
+          .update({'allowedTripMinutes': newLimit})
+          .catchError((err) {
+            debugPrint('Failed to extend trip in Firestore: $err');
+          });
+    }
+  }
+
   /// Records a confirmed physical return.
   /// If the trip previously timed out, timedOutAt is preserved.
+  /// If the trip was paused, final paused seconds are recorded.
   Future<void> returnTrip(String tripId) async {
     final tripIndex = _trips.indexWhere((t) => t.id == tripId);
     if (tripIndex == -1) return;
@@ -571,9 +694,21 @@ class DashboardViewModel extends ChangeNotifier {
     final now = DateTime.now();
     _now = now;
 
+    int finalPausedSeconds = current.pausedSeconds;
+    if (current.isPaused && current.pausedAt != null) {
+      final extra = now.difference(current.pausedAt!).inSeconds;
+      if (extra > 0) finalPausedSeconds += extra;
+    }
+
     _update(
       tripId,
-      (t) => t.copyWith(status: TripStatus.returned, returnedAt: now),
+      (t) => t.copyWith(
+        status: TripStatus.returned,
+        returnedAt: now,
+        isPaused: false,
+        clearPausedAt: true,
+        pausedSeconds: finalPausedSeconds,
+      ),
     );
 
     final firestore = _firestore;
@@ -594,6 +729,9 @@ class DashboardViewModel extends ChangeNotifier {
         transaction.update(ref, {
           'status': 'returned',
           'returnedAt': now.toIso8601String(),
+          'isPaused': false,
+          'pausedAt': null,
+          'pausedSeconds': finalPausedSeconds,
         });
       });
     } catch (error) {

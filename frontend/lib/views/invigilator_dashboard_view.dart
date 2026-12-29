@@ -1,17 +1,15 @@
 import 'dart:async';
 
-import 'package:sensors_plus/sensors_plus.dart';
-import 'package:flutter/services.dart';
-
-import '../viewmodels/chat_viewmodel.dart';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 
 import '../models/student_model.dart';
 import '../models/trip_model.dart';
 import '../services/student_service.dart';
 import '../viewmodels/auth_viewmodel.dart';
+import '../viewmodels/chat_viewmodel.dart';
 import '../viewmodels/dashboard_viewmodel.dart';
 import '../viewmodels/exam_session_viewmodel.dart';
 import 'camera_scanner_view.dart';
@@ -94,17 +92,18 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     super.dispose();
   }
 
-  // Looks up and verifies the student from Cloud Firestore.
-  Future<void> _lookupStudent(String rawMatric) async {
-    final matric = rawMatric.trim().toUpperCase();
-    if (matric.isEmpty) return;
+  // Looks up and verifies the student from Cloud Firestore (supports both Matric & encrypted QR).
+  // Looks up and verifies the student from Cloud Firestore (supports both Matric & encrypted QR).
+  Future<void> _lookupStudent(String rawInput) async {
+    final cleanedInput = rawInput.trim();
+    if (cleanedInput.isEmpty) return;
 
     setState(() {
       _isSearchingStudent = true;
       _identifiedStudent = null;
     });
 
-    final student = await _studentService.getStudentByMatric(matric);
+    final student = await _studentService.getStudentByMatric(cleanedInput);
 
     if (!mounted) return;
 
@@ -117,7 +116,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Matric "$matric" was not found in the student registry. '
+            'Student "$cleanedInput" was not found in the student registry. '
             'A verified student is required.',
           ),
           backgroundColor: Colors.orange[800],
@@ -147,6 +146,11 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     setState(() {
       _isSearchingStudent = false;
       _identifiedStudent = student;
+      // Cleanly set the textbox and cursor to the Matric ID (never the raw QR string)
+      _matricController.value = TextEditingValue(
+        text: student.matricNumber,
+        selection: TextSelection.collapsed(offset: student.matricNumber.length),
+      );
     });
   }
 
@@ -158,8 +162,12 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     );
 
     if (scannedCode != null && scannedCode.trim().isNotEmpty) {
-      _matricController.text = scannedCode.trim().toUpperCase();
-      await _lookupStudent(scannedCode.trim());
+      final raw = scannedCode.trim();
+      // Only show short matric codes directly; wait for Firestore lookup if it's an encrypted QR token
+      if (raw.length <= 20) {
+        _matricController.text = raw.toUpperCase();
+      }
+      await _lookupStudent(raw);
     }
   }
 
@@ -221,6 +229,200 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
 
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Long-Press Action: Opens Human Intervention bottom sheet for an active timer.
+  void _showTimerInterventionSheet(TripModel trip) {
+    HapticFeedback.mediumImpact();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => Consumer<DashboardViewModel>(
+        builder: (ctx, dash, _) {
+          final allActive = dash.activeTrips(trip.hallId);
+          final matching = allActive.where((t) => t.id == trip.id);
+          final currentTrip = matching.isNotEmpty ? matching.first : trip;
+          final elapsedText = DashboardViewModel.formatDuration(
+            dash.elapsed(currentTrip),
+          );
+          final isActive = currentTrip.status == TripStatus.active;
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'HUMAN INTERVENTION',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.2,
+                    color: Colors.grey,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Student ${currentTrip.matric}  •  Elapsed $elapsedText',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  currentTrip.isPaused
+                      ? 'Timer is currently PAUSED  •  Limit: ${currentTrip.allowedTripMinutes} min'
+                      : 'Permitted limit: ${currentTrip.allowedTripMinutes} min',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: currentTrip.isPaused
+                        ? FontWeight.w600
+                        : FontWeight.normal,
+                    color: currentTrip.isPaused
+                        ? Colors.amber[800]
+                        : Colors.grey,
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // 1. Pause / Resume Timer Button
+                if (isActive) ...[
+                  SizedBox(
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        dash.togglePauseTrip(currentTrip.id);
+                        Navigator.pop(sheetCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              currentTrip.isPaused
+                                  ? 'Resumed timer for ${currentTrip.matric}.'
+                                  : 'Paused timer for ${currentTrip.matric}.',
+                            ),
+                            backgroundColor: currentTrip.isPaused
+                                ? Colors.green[700]
+                                : Colors.amber[800],
+                          ),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: currentTrip.isPaused
+                            ? Colors.green[700]
+                            : const Color(0xFFF59E0B),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: Icon(
+                        currentTrip.isPaused
+                            ? Icons.play_circle_outline
+                            : Icons.pause_circle_outline,
+                      ),
+                      label: Text(
+                        currentTrip.isPaused ? 'Resume Timer' : 'Pause Timer',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // 2. Extend (+2 mins) Button
+                  SizedBox(
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        dash.extendTrip(currentTrip.id, extraMinutes: 2);
+                        Navigator.pop(sheetCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Extended ${currentTrip.matric} limit by +2 minutes.',
+                            ),
+                          ),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0F172A),
+                        side: const BorderSide(color: Color(0xFFCBD5E1)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.more_time),
+                      label: const Text(
+                        'Extend (+2 mins)',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                // 3. Force End & Mark Returned Button
+                SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetCtx);
+                      dash.returnTrip(currentTrip.id);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Force ended and marked ${currentTrip.matric} as returned.',
+                          ),
+                        ),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F172A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: const Text(
+                      'Force End & Mark Returned',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _refreshData() async {
@@ -291,22 +493,38 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                 children: [
                   const Text('Select the emergency category:'),
                   const SizedBox(height: 12),
-                  ...categories.map(
-                    (item) => RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(item, style: const TextStyle(fontSize: 13)),
-                      value: item,
-                      groupValue: selectedCategory,
-                      onChanged: (value) {
-                        if (value != null) {
-                          setDialogState(() {
-                            selectedCategory = value;
-                          });
-                        }
+                  ...categories.map((item) {
+                    final isSelected = selectedCategory == item;
+                    return InkWell(
+                      onTap: () {
+                        setDialogState(() {
+                          selectedCategory = item;
+                        });
                       },
-                    ),
-                  ),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isSelected
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              size: 20,
+                              color: isSelected ? Colors.red : Colors.grey,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                item,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
                 ],
               ),
               actions: [
@@ -480,7 +698,9 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     final queue = dash.queue(hall.id);
 
     final newlyOverdue = active.where((trip) {
-      return dash.isOverdue(trip) && !_alertedOverdueTripIds.contains(trip.id);
+      return !trip.isPaused &&
+          dash.isOverdue(trip) &&
+          !_alertedOverdueTripIds.contains(trip.id);
     }).toList();
 
     if (!_isOverdueDialogOpen && newlyOverdue.isNotEmpty) {
@@ -1023,7 +1243,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 20),
 
-              // Active Trips Section.
+              // Active Trips Section (supports Long-Press Human Intervention).
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1037,6 +1257,14 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                   ),
                 ],
               ),
+              if (active.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Text(
+                    'Tip: Touch & hold any active timer for human intervention.',
+                    style: TextStyle(fontSize: 11, color: Colors.blueGrey),
+                  ),
+                ),
               const SizedBox(height: 10),
 
               if (active.isEmpty)
@@ -1058,6 +1286,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     isTimedOut: false,
                     onReturn: () =>
                         context.read<DashboardViewModel>().returnTrip(trip.id),
+                    onLongPress: () => _showTimerInterventionSheet(trip),
                   ),
                 ),
 
@@ -1090,6 +1319,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     isTimedOut: true,
                     onReturn: () =>
                         context.read<DashboardViewModel>().returnTrip(trip.id),
+                    onLongPress: () => _showTimerInterventionSheet(trip),
                   ),
                 ),
               ],
@@ -1214,82 +1444,97 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     required bool isOverdue,
     bool isTimedOut = false,
     required VoidCallback onReturn,
+    VoidCallback? onLongPress,
   }) {
+    final isPaused = trip.isPaused;
+    final borderColor = isPaused
+        ? Colors.amber
+        : (isOverdue || isTimedOut)
+        ? Colors.red
+        : const Color(0xFFE2E8F0);
+    final badgeBg = isPaused
+        ? const Color(0xFFFEF3C7)
+        : (isOverdue || isTimedOut)
+        ? const Color(0xFFFEE2E2)
+        : const Color(0xFFDCFCE7);
+    final badgeText = isPaused
+        ? 'PAUSED'
+        : isTimedOut
+        ? 'TIMED OUT'
+        : isOverdue
+        ? 'OVERDUE'
+        : 'Within limit';
+    final statusColor = isPaused
+        ? Colors.amber[900]!
+        : (isOverdue || isTimedOut)
+        ? Colors.red[800]!
+        : Colors.green[800]!;
+
     return Card(
       elevation: 0,
       color: Colors.white,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: (isOverdue || isTimedOut)
-              ? Colors.red
-              : const Color(0xFFE2E8F0),
-        ),
+        side: BorderSide(color: borderColor),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  trip.matric,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (isOverdue || isTimedOut)
-                        ? const Color(0xFFFEE2E2)
-                        : const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    isTimedOut
-                        ? 'TIMED OUT'
-                        : isOverdue
-                        ? 'OVERDUE'
-                        : 'Within limit',
-                    style: TextStyle(
-                      fontSize: 11,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    trip.matric,
+                    style: const TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: (isOverdue || isTimedOut)
-                          ? Colors.red[800]
-                          : Colors.green[800],
+                      fontSize: 15,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  time,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: (isOverdue || isTimedOut)
-                        ? Colors.red
-                        : Colors.green[800],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      badgeText,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: statusColor,
+                      ),
+                    ),
                   ),
-                ),
-                OutlinedButton(
-                  onPressed: onReturn,
-                  child: const Text('Mark returned'),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    time,
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: statusColor,
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: onReturn,
+                    child: const Text('Mark returned'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -14,6 +14,11 @@ class TripModel {
   final DateTime? timedOutAt;
   final int allowedTripMinutes;
 
+  // Human intervention pause tracking
+  final bool isPaused;
+  final DateTime? pausedAt;
+  final int pausedSeconds;
+
   const TripModel({
     required this.id,
     required this.hallId,
@@ -26,6 +31,9 @@ class TripModel {
     this.returnedAt,
     this.timedOutAt,
     this.allowedTripMinutes = 10,
+    this.isPaused = false,
+    this.pausedAt,
+    this.pausedSeconds = 0,
   });
 
   bool get wasTimedOut => timedOutAt != null;
@@ -36,6 +44,11 @@ class TripModel {
     DateTime? returnedAt,
     DateTime? timedOutAt,
     String? sessionId,
+    int? allowedTripMinutes,
+    bool? isPaused,
+    DateTime? pausedAt,
+    bool clearPausedAt = false,
+    int? pausedSeconds,
   }) {
     return TripModel(
       id: id,
@@ -48,15 +61,22 @@ class TripModel {
       startedAt: startedAt ?? this.startedAt,
       returnedAt: returnedAt ?? this.returnedAt,
       timedOutAt: timedOutAt ?? this.timedOutAt,
-      allowedTripMinutes: allowedTripMinutes,
+      allowedTripMinutes: allowedTripMinutes ?? this.allowedTripMinutes,
+      isPaused: isPaused ?? this.isPaused,
+      pausedAt: clearPausedAt ? null : (pausedAt ?? this.pausedAt),
+      pausedSeconds: pausedSeconds ?? this.pausedSeconds,
     );
   }
 
-  /// Freezes elapsed time when returned or automatically timed out.
+  /// Freezes elapsed time when paused, returned, or automatically timed out.
   Duration elapsed(DateTime now) {
     if (startedAt == null) return Duration.zero;
 
-    final end = timedOutAt ?? returnedAt ?? now;
-    return end.difference(startedAt!);
+    final end = isPaused && pausedAt != null
+        ? pausedAt!
+        : (timedOutAt ?? returnedAt ?? now);
+
+    final total = end.difference(startedAt!) - Duration(seconds: pausedSeconds);
+    return total.isNegative ? Duration.zero : total;
   }
 }
