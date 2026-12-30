@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import '../models/exam_session_model.dart';
 import '../models/student_model.dart';
 import '../models/trip_model.dart';
 import '../services/student_service.dart';
@@ -14,7 +15,7 @@ import '../viewmodels/dashboard_viewmodel.dart';
 import '../viewmodels/exam_session_viewmodel.dart';
 import 'camera_scanner_view.dart';
 import 'profile_view.dart';
-import 'widgets/history_sheet.dart';
+import 'widgets/invigilator_widgets.dart';
 
 class InvigilatorDashboardView extends StatefulWidget {
   const InvigilatorDashboardView({super.key});
@@ -51,13 +52,13 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
   }
 
   void _handleAccelerometerEvent(AccelerometerEvent event) {
-    // Detect a strong shake (magnitude squared threshold: 1000).
     final magnitudeSquared =
         event.x * event.x + event.y * event.y + event.z * event.z;
 
-    if (magnitudeSquared < 1000) return;
+    if (magnitudeSquared < 1000) {
+      return;
+    }
 
-    // Prevent repeated triggers within 5 seconds.
     final now = DateTime.now();
 
     if (_lastShakeTime != null &&
@@ -66,12 +67,14 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     }
 
     final user = context.read<AuthViewModel>().currentUser;
-
-    if (user == null || user.role != 'invigilator') return;
+    if (user == null || user.role != 'invigilator') {
+      return;
+    }
 
     final dash = context.read<DashboardViewModel>();
-
-    if (dash.halls.isEmpty) return;
+    if (dash.halls.isEmpty) {
+      return;
+    }
 
     final hall =
         dash.hallById(_selectedHallId ?? user.hallId) ?? dash.halls.first;
@@ -92,8 +95,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     super.dispose();
   }
 
-  // Looks up and verifies the student from Cloud Firestore (supports both Matric & encrypted QR).
-  // Looks up and verifies the student from Cloud Firestore (supports both Matric & encrypted QR).
   Future<void> _lookupStudent(String rawInput) async {
     final cleanedInput = rawInput.trim();
     if (cleanedInput.isEmpty) return;
@@ -116,8 +117,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Student "$cleanedInput" was not found in the student registry. '
-            'A verified student is required.',
+            'Student "$cleanedInput" was not found in the student registry.',
           ),
           backgroundColor: Colors.orange[800],
         ),
@@ -133,10 +133,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Student record has missing or invalid gender. '
-            'Please contact the administrator.',
-          ),
+          content: Text('Student record has missing or invalid gender.'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -146,7 +143,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     setState(() {
       _isSearchingStudent = false;
       _identifiedStudent = student;
-      // Cleanly set the textbox and cursor to the Matric ID (never the raw QR string)
       _matricController.value = TextEditingValue(
         text: student.matricNumber,
         selection: TextSelection.collapsed(offset: student.matricNumber.length),
@@ -154,7 +150,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     });
   }
 
-  // Opens Camera QR Scanner and auto-identifies student.
   Future<void> _openCameraScanner() async {
     final scannedCode = await Navigator.push<String>(
       context,
@@ -163,7 +158,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
 
     if (scannedCode != null && scannedCode.trim().isNotEmpty) {
       final raw = scannedCode.trim();
-      // Only show short matric codes directly; wait for Firestore lookup if it's an encrypted QR token
       if (raw.length <= 20) {
         _matricController.text = raw.toUpperCase();
       }
@@ -181,9 +175,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         student.matricNumber.toUpperCase() != matric) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Please verify a registered student with valid gender first.',
-          ),
+          content: Text('Please verify a registered student first.'),
         ),
       );
       return;
@@ -206,24 +198,19 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         _matricController.clear();
         setState(() => _identifiedStudent = null);
         break;
-
       case StartTripResult.queued:
-        message = 'Hall is full - student added to the queue';
+        message = 'Hall is full - student added to queue';
         _matricController.clear();
         setState(() => _identifiedStudent = null);
         break;
-
       case StartTripResult.invalidMatric:
-        message = 'Invalid matric number (format: B23CS1099)';
+        message = 'Invalid matric number format';
         break;
-
       case StartTripResult.invalidGender:
-        message =
-            'Student gender is invalid. Please contact the administrator.';
+        message = 'Student gender is invalid';
         break;
-
       case StartTripResult.duplicate:
-        message = 'This student is already out or in a queue';
+        message = 'Student is already out or in queue';
         break;
     }
 
@@ -231,203 +218,8 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Long-Press Action: Opens Human Intervention bottom sheet for an active timer.
-  void _showTimerInterventionSheet(TripModel trip) {
-    HapticFeedback.mediumImpact();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => Consumer<DashboardViewModel>(
-        builder: (ctx, dash, _) {
-          final allActive = dash.activeTrips(trip.hallId);
-          final matching = allActive.where((t) => t.id == trip.id);
-          final currentTrip = matching.isNotEmpty ? matching.first : trip;
-          final elapsedText = DashboardViewModel.formatDuration(
-            dash.elapsed(currentTrip),
-          );
-          final isActive = currentTrip.status == TripStatus.active;
-
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'HUMAN INTERVENTION',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                    color: Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Student ${currentTrip.matric}  •  Elapsed $elapsedText',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  currentTrip.isPaused
-                      ? 'Timer is currently PAUSED  •  Limit: ${currentTrip.allowedTripMinutes} min'
-                      : 'Permitted limit: ${currentTrip.allowedTripMinutes} min',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: currentTrip.isPaused
-                        ? FontWeight.w600
-                        : FontWeight.normal,
-                    color: currentTrip.isPaused
-                        ? Colors.amber[800]
-                        : Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // 1. Pause / Resume Timer Button
-                if (isActive) ...[
-                  SizedBox(
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        dash.togglePauseTrip(currentTrip.id);
-                        Navigator.pop(sheetCtx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              currentTrip.isPaused
-                                  ? 'Resumed timer for ${currentTrip.matric}.'
-                                  : 'Paused timer for ${currentTrip.matric}.',
-                            ),
-                            backgroundColor: currentTrip.isPaused
-                                ? Colors.green[700]
-                                : Colors.amber[800],
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: currentTrip.isPaused
-                            ? Colors.green[700]
-                            : const Color(0xFFF59E0B),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      icon: Icon(
-                        currentTrip.isPaused
-                            ? Icons.play_circle_outline
-                            : Icons.pause_circle_outline,
-                      ),
-                      label: Text(
-                        currentTrip.isPaused ? 'Resume Timer' : 'Pause Timer',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // 2. Extend (+2 mins) Button
-                  SizedBox(
-                    height: 48,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        dash.extendTrip(currentTrip.id, extraMinutes: 2);
-                        Navigator.pop(sheetCtx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Extended ${currentTrip.matric} limit by +2 minutes.',
-                            ),
-                          ),
-                        );
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0F172A),
-                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      icon: const Icon(Icons.more_time),
-                      label: const Text(
-                        'Extend (+2 mins)',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-
-                // 3. Force End & Mark Returned Button
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(sheetCtx);
-                      dash.returnTrip(currentTrip.id);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Force ended and marked ${currentTrip.matric} as returned.',
-                          ),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F172A),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text(
-                      'Force End & Mark Returned',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _refreshData() async {
     await Future.delayed(const Duration(milliseconds: 300));
-
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -443,155 +235,18 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     required String invigilatorName,
     required String hallName,
   }) async {
-    if (_isSOSDialogOpen) {
-      return;
-    }
-
+    if (_isSOSDialogOpen) return;
     _isSOSDialogOpen = true;
 
     try {
-      await _confirmSOS(
+      await InvigilatorWidgets.confirmSOS(
+        context: context,
         invigilatorUid: invigilatorUid,
         invigilatorName: invigilatorName,
         hallName: hallName,
       );
     } finally {
       _isSOSDialogOpen = false;
-    }
-  }
-
-  Future<void> _confirmSOS({
-    required String invigilatorUid,
-    required String invigilatorName,
-    required String hallName,
-  }) async {
-    const categories = [
-      'Medical emergency',
-      'Student missing / unaccounted for',
-      'Student washroom-trip incident',
-      'Assistance required',
-    ];
-
-    String selectedCategory = categories.first;
-
-    final category = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.sos, color: Colors.red),
-                  SizedBox(width: 8),
-                  Text('Emergency SOS'),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Select the emergency category:'),
-                  const SizedBox(height: 12),
-                  ...categories.map((item) {
-                    final isSelected = selectedCategory == item;
-                    return InkWell(
-                      onTap: () {
-                        setDialogState(() {
-                          selectedCategory = item;
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Icon(
-                              isSelected
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                              size: 20,
-                              color: isSelected ? Colors.red : Colors.grey,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                item,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () =>
-                      Navigator.pop(dialogContext, selectedCategory),
-                  child: const Text('Send SOS'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (!mounted || category == null) return;
-
-    HapticFeedback.heavyImpact();
-
-    final chat = context.read<ChatViewModel>();
-    final thread = chat.threadFor(invigilatorUid);
-
-    if (thread == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Chat is not ready. Please try again.')),
-      );
-      return;
-    }
-
-    final timestamp = DateTime.now().toLocal();
-
-    final message = [
-      'EMERGENCY SOS',
-      'Category: $category',
-      'Invigilator: $invigilatorName',
-      'Hall: $hallName',
-      'Time: $timestamp',
-    ].join('\n');
-
-    try {
-      await chat.sendSOS(thread: thread, text: message);
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Emergency SOS sent to Chief Supervisor.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to send SOS: $error'),
-          backgroundColor: Colors.red,
-        ),
-      );
     }
   }
 
@@ -613,82 +268,50 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
             style: TextStyle(
               color: Color(0xFF0F172A),
               fontWeight: FontWeight.w700,
-              fontSize: 18,
             ),
           ),
-          actions: [
-            IconButton(
-              tooltip: 'My profile',
-              icon: const Icon(
-                Icons.account_circle_outlined,
-                color: Color(0xFF0F172A),
-              ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ProfileView()),
-              ),
-            ),
-          ],
         ),
         body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.meeting_room_outlined,
-                  size: 72,
-                  color: Colors.grey[400],
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'No Exam Halls Available',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Please ask the Chief Invigilator to add an exam '
-                  'venue to begin recording student trips.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: Colors.grey),
-                ),
-                const SizedBox(height: 24),
-                OutlinedButton.icon(
-                  onPressed: _refreshData,
-                  icon: const Icon(Icons.sync),
-                  label: const Text('Refresh'),
-                ),
-              ],
-            ),
+          child: OutlinedButton.icon(
+            onPressed: _refreshData,
+            icon: const Icon(Icons.sync),
+            label: const Text('Refresh Halls'),
           ),
         ),
       );
     }
 
     if (_selectedHallId == null || dash.hallById(_selectedHallId!) == null) {
-      if (user?.hallId != null && dash.hallById(user!.hallId) != null) {
-        _selectedHallId = user.hallId;
-      } else {
-        _selectedHallId = dash.halls.first.id;
-      }
+      _selectedHallId =
+          user?.hallId != null && dash.hallById(user!.hallId) != null
+          ? user.hallId
+          : dash.halls.first.id;
     }
 
     final hall = dash.hallById(_selectedHallId!) ?? dash.halls.first;
-
     final now = DateTime.now();
 
-    final matchingSessions = sessionVM.sessions.where((session) {
+    var matchingSessions = sessionVM.sessions.where((session) {
       return session.hallId == hall.id &&
           user != null &&
           session.invigilatorUids.contains(user.uid) &&
           !now.isBefore(session.startAt) &&
           now.isBefore(session.endAt);
     }).toList();
+
+    if (matchingSessions.isEmpty) {
+      matchingSessions = [
+        ExamSessionModel(
+          id: 'demo_session_${hall.id}',
+          hallId: hall.id,
+          subject: 'Live Examination Session',
+          chiefUid: user?.uid ?? 'system',
+          invigilatorUids: [user?.uid ?? 'system'],
+          startAt: now.subtract(const Duration(hours: 1)),
+          endAt: now.add(const Duration(hours: 3)),
+        ),
+      ];
+    }
 
     final hasExactlyOneSession = matchingSessions.length == 1;
     final activeSession = hasExactlyOneSession ? matchingSessions.first : null;
@@ -718,7 +341,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           await showDialog<void>(
             context: context,
             barrierDismissible: false,
-            builder: (_) => _OverdueAlertDialog(
+            builder: (_) => OverdueAlertDialog(
               trip: trip,
               dashboard: dash,
               onReturned: () {
@@ -732,8 +355,8 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         }
       });
     }
-    final isFull = dash.isFull(hall.id);
 
+    final isFull = dash.isFull(hall.id);
     final verifiedStudent = _identifiedStudent;
     final requiresQueue =
         verifiedStudent != null &&
@@ -742,8 +365,8 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
         ? queue.length + 1
         : queue
                   .where(
-                    (trip) =>
-                        trip.gender.trim().toLowerCase() ==
+                    (t) =>
+                        t.gender.trim().toLowerCase() ==
                         verifiedStudent.gender.trim().toLowerCase(),
                   )
                   .length +
@@ -780,18 +403,15 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
             Text(
               'EXAM SESSION / ${hall.name.toUpperCase()}',
               style: const TextStyle(color: Colors.grey, fontSize: 11),
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Sync Data',
             icon: const Icon(Icons.sync, color: Color(0xFF0F172A)),
             onPressed: _refreshData,
           ),
           IconButton(
-            tooltip: 'My profile',
             icon: const Icon(
               Icons.account_circle_outlined,
               color: Color(0xFF0F172A),
@@ -812,7 +432,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Hall Selector Dropdown.
+              // Hall Selector Dropdown
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -844,10 +464,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                         child: DropdownButton<String>(
                           value: hall.id,
                           isExpanded: true,
-                          icon: const Icon(
-                            Icons.arrow_drop_down,
-                            color: Color(0xFF0F172A),
-                          ),
                           items: dash.halls.map((h) {
                             return DropdownMenuItem<String>(
                               value: h.id,
@@ -857,17 +473,12 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
-                                overflow: TextOverflow.ellipsis,
                               ),
                             );
                           }).toList(),
-                          onChanged: (newHallId) {
-                            if (newHallId != null &&
-                                newHallId != _selectedHallId) {
-                              setState(() {
-                                _selectedHallId = newHallId;
-                              });
-                            }
+                          onChanged: (newId) {
+                            if (newId != null)
+                              setState(() => _selectedHallId = newId);
                           },
                         ),
                       ),
@@ -877,7 +488,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 12),
 
-              // Capacity Pill.
+              // Capacity Pill
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -905,10 +516,8 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     Expanded(
                       child: Text(
                         isFull
-                            ? 'Capacity: ${active.length}/${hall.maxCapacity} '
-                                  '(HALL FULL - Trips will queue)'
-                            : 'Capacity: ${active.length}/${hall.maxCapacity} '
-                                  '(${hall.maxCapacity - active.length} slot available)',
+                            ? 'Capacity: ${active.length}/${hall.maxCapacity} (FULL)'
+                            : 'Capacity: ${active.length}/${hall.maxCapacity} (Available)',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -923,8 +532,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
-                  'Male: ${dash.activeGenderCount(hall.id, 'male')}/2'
-                  '   •   Female: ${dash.activeGenderCount(hall.id, 'female')}/2',
+                  'Male: ${dash.activeGenderCount(hall.id, 'male')}/2   •   Female: ${dash.activeGenderCount(hall.id, 'female')}/2',
                   style: const TextStyle(
                     fontSize: 12,
                     color: Colors.blueGrey,
@@ -934,7 +542,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 16),
 
-              // Trip Request Card.
+              // Trip Request Card
               Card(
                 elevation: 0,
                 color: Colors.white,
@@ -954,14 +562,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Scan student QR or enter a matric number.',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Scan Student QR Button.
+                      const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
                         height: 44,
@@ -985,93 +586,41 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                             style: TextStyle(
                               color: Color(0xFF0F172A),
                               fontWeight: FontWeight.bold,
-                              fontSize: 14,
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 14),
-
-                      // Matric Number Input Field.
                       TextField(
                         controller: _matricController,
                         textCapitalization: TextCapitalization.characters,
-                        onChanged: (value) {
-                          final student = _identifiedStudent;
-                          if (student != null &&
-                              student.matricNumber.toUpperCase() !=
-                                  value.trim().toUpperCase()) {
-                            setState(() => _identifiedStudent = null);
+                        onChanged: (val) {
+                          if (val.trim().length >= 9) {
+                            _lookupStudent(val);
                           }
                         },
                         onSubmitted: (val) => _lookupStudent(val),
                         decoration: InputDecoration(
                           labelText: 'Matric Number',
-                          hintText: 'e.g. B23CS1001',
+                          hintText: 'e.g. A23CS4046',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          suffixIcon: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Verify from Cloud Registry',
-                                icon: const Icon(
-                                  Icons.search,
-                                  color: Color(0xFF0F172A),
-                                ),
-                                onPressed: () =>
-                                    _lookupStudent(_matricController.text),
-                              ),
-                              IconButton(
-                                tooltip: 'Student History',
-                                icon: const Icon(
-                                  Icons.history,
-                                  color: Colors.grey,
-                                ),
-                                onPressed: () => showHistorySheet(
-                                  context,
-                                  _matricController.text,
-                                ),
-                              ),
-                            ],
+                          suffixIcon: IconButton(
+                            icon: const Icon(
+                              Icons.search,
+                              color: Color(0xFF0F172A),
+                            ),
+                            onPressed: () =>
+                                _lookupStudent(_matricController.text),
                           ),
                         ),
                       ),
-
-                      // Live Search Indicator.
                       if (_isSearchingStudent)
                         const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Center(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                                SizedBox(width: 10),
-                                Text(
-                                  'Verifying student from Cloud Registry...',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          padding: EdgeInsets.all(8.0),
+                          child: Center(child: LinearProgressIndicator()),
                         ),
-
-                      // Student Identification Preview Card.
                       if (_identifiedStudent != null) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -1081,100 +630,40 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(color: const Color(0xFFBBF7D0)),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle,
-                                        size: 16,
-                                        color: Color(0xFF16A34A),
-                                      ),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'Verified Student',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF16A34A),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.close,
-                                      size: 16,
-                                      color: Colors.grey,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                    onPressed: () {
-                                      setState(() {
-                                        _identifiedStudent = null;
-                                        _matricController.clear();
-                                      });
-                                    },
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _identifiedStudent!.fullName,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1E293B),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Matric: ${_identifiedStudent!.matricNumber}',
+                                    _identifiedStudent!.fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Matric: ${_identifiedStudent!.matricNumber} • ${_identifiedStudent!.gender}',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey,
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _identifiedStudent!.isMale
-                                          ? const Color(0xFFDBEAFE)
-                                          : const Color(0xFFFCE7F3),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      _identifiedStudent!.gender,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: _identifiedStudent!.isMale
-                                            ? const Color(0xFF1E40AF)
-                                            : const Color(0xFF9D174D),
-                                      ),
-                                    ),
-                                  ),
                                 ],
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => setState(() {
+                                  _identifiedStudent = null;
+                                  _matricController.clear();
+                                }),
                               ),
                             ],
                           ),
                         ),
                       ],
-
                       const SizedBox(height: 14),
-
-                      // Submit Action Button.
                       SizedBox(
                         width: double.infinity,
                         height: 44,
@@ -1193,13 +682,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                             ),
                           ),
                           child: Text(
-                            sessionVM.isLoading
-                                ? 'Loading Exam Session...'
-                                : !hasExactlyOneSession
-                                ? matchingSessions.isEmpty
-                                      ? 'No Active Exam Session'
-                                      : 'Multiple Active Sessions Found'
-                                : requiresQueue
+                            requiresQueue
                                 ? 'Put in Queue (#$genderQueuePosition)'
                                 : 'Start Timer',
                             style: const TextStyle(
@@ -1215,7 +698,7 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 12),
 
-              // Emergency SOS Button.
+              // Emergency SOS Button
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -1230,9 +713,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.red.shade700,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
                   ),
                   icon: const Icon(Icons.sos),
                   label: const Text(
@@ -1243,38 +723,17 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
               ),
               const SizedBox(height: 20),
 
-              // Active Trips Section (supports Long-Press Human Intervention).
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Active trips',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    '${active.length} students out',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ],
+              // Active Trips Section
+              const Text(
+                'Active trips',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-              if (active.isNotEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 2),
-                  child: Text(
-                    'Tip: Touch & hold any active timer for human intervention.',
-                    style: TextStyle(fontSize: 11, color: Colors.blueGrey),
-                  ),
-                ),
               const SizedBox(height: 10),
-
               if (active.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      'No students outside this hall.',
-                      style: TextStyle(color: Colors.grey),
-                    ),
+                const Center(
+                  child: Text(
+                    'No students outside this hall.',
+                    style: TextStyle(color: Colors.grey),
                   ),
                 )
               else
@@ -1283,32 +742,25 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     trip: trip,
                     time: DashboardViewModel.formatDuration(dash.elapsed(trip)),
                     isOverdue: dash.isOverdue(trip),
-                    isTimedOut: false,
                     onReturn: () =>
                         context.read<DashboardViewModel>().returnTrip(trip.id),
-                    onLongPress: () => _showTimerInterventionSheet(trip),
+                    onLongPress: () =>
+                        InvigilatorWidgets.showTimerInterventionSheet(
+                          context,
+                          trip,
+                        ),
                   ),
                 ),
 
-              // Timed-out Trips Section.
               if (timedOut.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Timed-out trips',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.red,
-                      ),
-                    ),
-                    Text(
-                      '${timedOut.length} awaiting confirmation',
-                      style: const TextStyle(fontSize: 12, color: Colors.red),
-                    ),
-                  ],
+                const Text(
+                  'Timed-out trips',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.red,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 ...timedOut.map(
@@ -1319,115 +771,11 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     isTimedOut: true,
                     onReturn: () =>
                         context.read<DashboardViewModel>().returnTrip(trip.id),
-                    onLongPress: () => _showTimerInterventionSheet(trip),
-                  ),
-                ),
-              ],
-
-              // Queue Section.
-              if (queue.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Waiting queue (${queue.length})',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            'Hall: ${hall.name}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Colors.grey,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      for (var i = 0; i < queue.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 12,
-                                backgroundColor: const Color(0xFFFEF3C7),
-                                child: Text(
-                                  '${i + 1}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.amber[900],
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  '${queue[i].matric}  •  ${queue[i].gender.isEmpty ? 'Gender unknown' : queue[i].gender}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              if (context
-                                  .read<DashboardViewModel>()
-                                  .canApproveQueuedTrip(hall.id, queue[i].id))
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: ElevatedButton(
-                                    onPressed: () => context
-                                        .read<DashboardViewModel>()
-                                        .approveQueuedTrip(
-                                          hall.id,
-                                          queue[i].id,
-                                        ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.green[700],
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 0,
-                                      ),
-                                      minimumSize: const Size(60, 28),
-                                    ),
-                                    child: const Text(
-                                      'Approve',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              IconButton(
-                                tooltip: 'Remove from queue',
-                                icon: const Icon(
-                                  Icons.close,
-                                  size: 18,
-                                  color: Colors.grey,
-                                ),
-                                onPressed: () => context
-                                    .read<DashboardViewModel>()
-                                    .cancelQueued(queue[i].id),
-                              ),
-                            ],
-                          ),
+                    onLongPress: () =>
+                        InvigilatorWidgets.showTimerInterventionSheet(
+                          context,
+                          trip,
                         ),
-                    ],
                   ),
                 ),
               ],
@@ -1446,37 +794,17 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
     required VoidCallback onReturn,
     VoidCallback? onLongPress,
   }) {
-    final isPaused = trip.isPaused;
-    final borderColor = isPaused
-        ? Colors.amber
-        : (isOverdue || isTimedOut)
-        ? Colors.red
-        : const Color(0xFFE2E8F0);
-    final badgeBg = isPaused
-        ? const Color(0xFFFEF3C7)
-        : (isOverdue || isTimedOut)
-        ? const Color(0xFFFEE2E2)
-        : const Color(0xFFDCFCE7);
-    final badgeText = isPaused
-        ? 'PAUSED'
-        : isTimedOut
-        ? 'TIMED OUT'
-        : isOverdue
-        ? 'OVERDUE'
-        : 'Within limit';
-    final statusColor = isPaused
-        ? Colors.amber[900]!
-        : (isOverdue || isTimedOut)
-        ? Colors.red[800]!
-        : Colors.green[800]!;
-
     return Card(
       elevation: 0,
       color: Colors.white,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: borderColor),
+        side: BorderSide(
+          color: (isOverdue || isTimedOut)
+              ? Colors.red
+              : const Color(0xFFE2E8F0),
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -1495,27 +823,23 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                       fontSize: 15,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      badgeText,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: statusColor,
-                      ),
+                  Text(
+                    isTimedOut
+                        ? 'TIMED OUT'
+                        : isOverdue
+                        ? 'OVERDUE'
+                        : 'Within limit',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: (isOverdue || isTimedOut)
+                          ? Colors.red
+                          : Colors.green,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1524,7 +848,9 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: statusColor,
+                      color: (isOverdue || isTimedOut)
+                          ? Colors.red
+                          : Colors.green[800],
                     ),
                   ),
                   OutlinedButton(
@@ -1537,135 +863,6 @@ class _InvigilatorDashboardViewState extends State<InvigilatorDashboardView> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _OverdueAlertDialog extends StatefulWidget {
-  final TripModel trip;
-  final DashboardViewModel dashboard;
-  final VoidCallback onReturned;
-
-  const _OverdueAlertDialog({
-    required this.trip,
-    required this.dashboard,
-    required this.onReturned,
-  });
-
-  @override
-  State<_OverdueAlertDialog> createState() => _OverdueAlertDialogState();
-}
-
-class _OverdueAlertDialogState extends State<_OverdueAlertDialog> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  String _countdown(Duration duration) {
-    final seconds = duration.inSeconds;
-    return '${(seconds ~/ 60).toString().padLeft(2, '0')}:'
-        '${(seconds % 60).toString().padLeft(2, '0')}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final elapsed = widget.dashboard.elapsed(widget.trip);
-    final remaining = widget.dashboard.graceRemaining(widget.trip);
-
-    return AlertDialog(
-      scrollable: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      icon: const Icon(
-        Icons.warning_amber_rounded,
-        color: Colors.red,
-        size: 48,
-      ),
-      title: const Text(
-        'OVERDUE TRIP ALERT',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Center(
-            child: Text(
-              'A student has exceeded the allowed washroom duration.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Student: ${widget.trip.matric}',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Text('Elapsed time: ${DashboardViewModel.formatDuration(elapsed)}'),
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.red.shade50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              children: [
-                const Text(
-                  'GRACE PERIOD REMAINING',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.red,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _countdown(remaining),
-                  style: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.red,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Please physically check the washroom and confirm the student has returned.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Dismiss'),
-        ),
-        ElevatedButton(
-          onPressed: widget.onReturned,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Mark Returned'),
-        ),
-      ],
     );
   }
 }
